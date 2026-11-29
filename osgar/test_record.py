@@ -168,7 +168,7 @@ class RecorderTest(unittest.TestCase):
             with self.subTest(driver=driver), tempfile.TemporaryDirectory() as directory:
                 config = {'modules': {
                     'transport': {'driver': f'osgar.test_record:{driver}',
-                                  'shutdown_group': 'transport'},
+                                  'shutdown_after': ['controller']},
                     'controller': {'driver': 'osgar.test_record:FinalCommandNode'},
                 }, 'links': [['controller.raw', 'transport.raw']]}
                 with LogWriter(filename=os.path.join(directory, 'async.log')) as logger:
@@ -196,7 +196,7 @@ class RecorderTest(unittest.TestCase):
 
     def test_device_acknowledgement_and_replay(self):
         config = {'modules': {
-            'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_group': 'transport'},
+            'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_after': ['controller']},
             'controller': {'driver': 'osgar.test_record:AcknowledgedStopNode'},
         }, 'links': [['controller.raw', 'tcp.raw'], ['tcp.raw', 'controller.raw']]}
         with tempfile.TemporaryDirectory() as directory:
@@ -230,7 +230,7 @@ class RecorderTest(unittest.TestCase):
     @patch('osgar.record.SHUTDOWN_TIMEOUT', 0.1)
     def test_missing_acknowledgement_times_out(self):
         config = {'modules': {
-            'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_group': 'transport'},
+            'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_after': ['controller']},
             'controller': {'driver': 'osgar.test_record:AcknowledgedStopNode'},
         }, 'links': [['controller.raw', 'tcp.raw'], ['tcp.raw', 'controller.raw']]}
         with tempfile.TemporaryDirectory() as directory:
@@ -278,7 +278,7 @@ class RecorderTest(unittest.TestCase):
     def test_final_command_precedes_transport_shutdown(self):
         config = {'modules': {
             # Deliberately put the transport first: configuration order must not matter.
-            'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_group': 'transport'},
+            'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_after': ['controller']},
             'controller': {'driver': 'osgar.test_record:FinalCommandNode'},
         }, 'links': [['controller.raw', 'tcp.raw']]}
         with tempfile.TemporaryDirectory() as directory:
@@ -323,7 +323,7 @@ class RecorderTest(unittest.TestCase):
         stalled.join.side_effect = finished.set
         transport = MagicMock()
         recorder.modules = {'stalled': stalled, 'tcp': transport}
-        recorder.shutdown_groups = {'tcp': 'transport'}
+        recorder.shutdown_after = {'tcp': ['stalled']}
         start = time.monotonic()
         try:
             with self.assertLogs('osgar.record', level='ERROR') as logs:
@@ -338,17 +338,59 @@ class RecorderTest(unittest.TestCase):
             self.assertTrue(finished.wait(1))
 
     def test_shutdown_configuration_validation(self):
-        with self.assertRaises(ValueError):
-            Recorder({'modules': {'bad': {'shutdown_group': 'unknown'}}}, MagicMock())
-        with self.assertRaises(ValueError):
-            Recorder({'modules': {'_system': {}}}, MagicMock())
+        cases = [
+            ({'bad': {'shutdown_after': 'other'}}, 'must be a list'),
+            ({'bad': {'shutdown_after': [1]}}, 'must be a list'),
+            ({'bad': {'shutdown_after': ['missing']}}, 'unknown module'),
+            ({'bad': {'shutdown_after': ['bad']}}, 'shutdown_after cycle'),
+            ({'one': {'shutdown_after': ['two']},
+              'two': {'shutdown_after': ['one']}}, 'shutdown_after cycle'),
+            ({'bad': {'shutdown_group': 'transport'}}, 'replace shutdown_group'),
+            ({'_system': {}}, '_system is reserved'),
+        ]
+        for modules, error in cases:
+            with self.subTest(modules=modules), self.assertRaisesRegex(ValueError, error):
+                Recorder({'modules': modules, 'links': []}, MagicMock())
+
+    @patch('osgar.record.SHUTDOWN_TIMEOUT', 1.0)
+    def test_shutdown_dependencies_do_not_wait_for_unrelated_modules(self):
+        recorder = Recorder({'modules': {}, 'links': []}, MagicMock())
+        release = threading.Event()
+        slow_started = threading.Event()
+        calls = []
+        modules = {name: MagicMock() for name in ('slow', 'first', 'second', 'third', 'last')}
+        recorder.modules = modules
+        recorder.shutdown_after = {'third': ['first', 'second'], 'last': ['third']}
+
+        def stop_slow():
+            slow_started.set()
+            release.wait()
+
+        def stop_last():
+            slow_started.wait()
+            calls.append('last')
+            release.set()
+
+        modules['slow'].request_stop.side_effect = stop_slow
+        for name in ('first', 'second', 'third'):
+            modules[name].join.side_effect = lambda name=name: calls.append(name)
+        modules['last'].request_stop.side_effect = stop_last
+        with patch('osgar.record.g_logger.error') as log_error:
+            recorder.__exit__(None, None, None)
+        self.assertNotIn('Shutdown timeout in %s: %s',
+                         [call.args[0] for call in log_error.call_args_list])
+
+        self.assertTrue(slow_started.is_set())
+        self.assertCountEqual(calls[:2], ['first', 'second'])
+        self.assertEqual(calls[2:], ['third', 'last'])
+        self.assertTrue(modules['slow'].join.called)
 
     def test_failed_controller_cleanup_still_stops_transport(self):
         recorder = Recorder({'modules': {}, 'links': []}, MagicMock())
         controller, transport = MagicMock(), MagicMock()
         controller.request_stop.side_effect = RuntimeError('cleanup failed')
         recorder.modules = {'controller': controller, 'tcp': transport}
-        recorder.shutdown_groups = {'tcp': 'transport'}
+        recorder.shutdown_after = {'tcp': ['controller']}
         with self.assertLogs('osgar.record', level='ERROR') as logs:
             recorder.__exit__(None, None, None)
         self.assertIn('Shutdown failed in STOPPING: controller: cleanup failed', '\n'.join(logs.output))
@@ -380,11 +422,10 @@ class RecorderTest(unittest.TestCase):
             finished.set()
         transport.join.side_effect = stalled_join
         recorder.modules = {'tcp': transport}
-        recorder.shutdown_groups = {'tcp': 'transport'}
         try:
             with self.assertLogs('osgar.record', level='ERROR') as logs:
                 recorder.__exit__(None, None, None)
-            self.assertIn('Shutdown timeout in DRAINING: tcp', '\n'.join(logs.output))
+            self.assertIn('Shutdown timeout in STOPPING: tcp', '\n'.join(logs.output))
             self.assertEqual(recorder.state, 'CLOSED')
         finally:
             release.set()
@@ -496,7 +537,6 @@ class RecorderTest(unittest.TestCase):
                 self.assertIn(b"committing suicide by SIGINT", stderr)
                 self.assertEqual(len(stdout), 0, stdout)
                 self.assertIn(b'Shutdown phase: STOPPING', stderr)
-                self.assertIn(b'Shutdown phase: DRAINING', stderr)
             os.unlink(log_filename)
 
     def test_config_env(self):

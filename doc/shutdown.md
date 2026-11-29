@@ -6,24 +6,18 @@ SIGINT, application completion, and `--duration` start the same sequence.
 Use `self.request_stop()` in a node to stop that node. The underlying
 `bus.shutdown()` stops a single bus handle.
 
-The recorder moves through four stages:
+The recorder moves through three stages:
 
 1. `RUNNING` runs the modules normally.
-2. `STOPPING` asks controllers to stop and waits for them to exit. Transports
-   and the logger stay available for final commands and responses.
-3. `DRAINING` stops transports. Queue-based transports process commands
-   queued before their shutdown sentinel.
-4. `CLOSED` seals the bus against late publications and closes the log.
+2. `STOPPING` stops modules in dependency order. The logger stays available
+   for final commands and responses.
+3. `CLOSED` seals the bus against late publications and closes the log.
 
-Modules in each group stop concurrently. Returning from `join()` must mean
-all of the module's threads have finished.
+## Order module shutdown
 
-## Configure transport ordering
-
-Modules default to the controller group. Mark modules that must stay
-available during controller cleanup with `"shutdown_group": "transport"`.
-For example, a CAN-over-serial bridge can stay in the controller group
-while its underlying serial driver goes in the transport group.
+By default, modules stop concurrently. Add `shutdown_after` to a module
+that must stay available while other modules finish. The list names the
+modules that must finish first.
 
 ```json
 {
@@ -33,7 +27,7 @@ while its underlying serial driver goes in the transport group.
       "controller": {"driver": "myrobot.controller:Controller"},
       "serial": {
         "driver": "serial",
-        "shutdown_group": "transport",
+        "shutdown_after": ["controller"],
         "init": {"port": "/dev/ttyUSB0", "speed": 115200}
       }
     },
@@ -41,6 +35,16 @@ while its underlying serial driver goes in the transport group.
   }
 }
 ```
+
+Here `serial` stays available while `controller` sends a final command
+and processes any acknowledgement. Queue-based transports process commands
+queued before their shutdown sentinel. A module starts stopping as soon as
+all its listed dependencies finish, even if unrelated modules are still
+stopping. Returning from `join()` must mean all of the module's threads have
+finished. Unknown names and cycles are rejected before modules start.
+
+If you used `shutdown_group` on the development branch, replace it with
+`shutdown_after` on each transport and list the modules it needs to wait for.
 
 ## Add shutdown behavior to a module
 
@@ -79,7 +83,7 @@ applied the command.
 
 The message includes `reason`, `timeout`, and `deadline`. Reasons are
 `requested`, `duration`, `sigint`, and `exception`. The timeout is
-the remaining group budget in seconds. The deadline is in seconds from the
+the remaining module budget in seconds. The deadline is in seconds from the
 start of the log, on the same timeline as `self.time.total_seconds()`.
 The recorder enforces the budget with a monotonic clock.
 
@@ -90,11 +94,13 @@ Local shutdown ends replay immediately.
 
 ## Deadlines and async cleanup
 
-The recorder waits up to five seconds for each group. When a module
-times out, the recorder logs the failure, shuts down its local bus handle,
-and continues teardown. For async modules it also requests task cancellation,
-with up to one additional second shared by the group. Let cancellation
-propagate so cleanup can finish.
+Each module gets up to five seconds once its own shutdown starts. If it
+times out, the recorder logs the failure and shuts down the local bus
+handle. For async modules it also requests task cancellation and waits up
+to one additional second. Let cancellation propagate so cleanup can
+finish. Once the recorder has handled a failure or timeout, dependent
+modules can begin shutdown. Time spent waiting for dependencies is outside
+a module's own deadline, so longer dependency chains can take more time.
 
 A normal `AsyncNode.request_stop()` drains queued inputs and lets
 `listen_loop()` return. Custom `main()` implementations should finish

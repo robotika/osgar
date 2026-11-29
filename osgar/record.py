@@ -10,6 +10,7 @@ import threading
 import logging
 import time
 from datetime import datetime, timezone
+from graphlib import CycleError, TopologicalSorter
 
 from osgar.logger import LogWriter
 from osgar.lib.config import config_load, get_class_by_name
@@ -28,14 +29,23 @@ class Recorder:
         self.app_waiter = None
         self.state = 'RUNNING'
         self.shutdown_reason = 'requested'
-        self.shutdown_groups = {}
+        self.shutdown_after = {}
         for name, module_config in config['modules'].items():
             if name == '_system':
                 raise ValueError('_system is reserved for lifecycle messages')
-            group = module_config.get('shutdown_group', 'controller')
-            if group not in ('controller', 'transport'):
-                raise ValueError(f'Unknown shutdown_group for {name}: {group!r}')
-            self.shutdown_groups[name] = group
+            if 'shutdown_group' in module_config:
+                raise ValueError(f'{name}: replace shutdown_group with shutdown_after')
+            dependencies = module_config.get('shutdown_after', [])
+            if not isinstance(dependencies, list) or any(not isinstance(dep, str) for dep in dependencies):
+                raise ValueError(f'{name}.shutdown_after must be a list of module names')
+            for dependency in dependencies:
+                if dependency not in config['modules']:
+                    raise ValueError(f'{name}.shutdown_after references unknown module {dependency!r}')
+            self.shutdown_after[name] = tuple(dependencies)
+        try:
+            TopologicalSorter(self.shutdown_after).prepare()
+        except CycleError as error:
+            raise ValueError('shutdown_after cycle: ' + ' -> '.join(error.args[1])) from error
 
         self.bus = Bus(logger)
         env = config.get('env')
@@ -76,8 +86,7 @@ class Recorder:
         if exc_type is not None:
             self.shutdown_reason = 'exception'
         self.request_stop()
-        self._stop_group('controller', 'STOPPING')
-        self._stop_group('transport', 'DRAINING')
+        self._stop_modules()
         for name, max_delay, timestamp in self.bus.delays():
             g_logger.error(f"{name:>12}: maximum delay of {max_delay} at {timestamp}")
         for t in threading.enumerate():
@@ -101,68 +110,77 @@ class Recorder:
         self.stop_requested.set()
         self.bus.stop_requested.set()
 
-    def _stop_group(self, group, state):
-        self.state = state
-        g_logger.info('Shutdown phase: %s', state)
-        deadline = time.monotonic() + SHUTDOWN_TIMEOUT
-        log_deadline = (datetime.now(timezone.utc) - self.bus.logger.start_time).total_seconds() + SHUTDOWN_TIMEOUT
-        workers = {}
-        failures = {}
-        force_workers = []
+    def _stop_modules(self):
+        self.state = 'STOPPING'
+        g_logger.info('Shutdown phase: %s', self.state)
+        finished = {name: threading.Event() for name in self.modules}
 
-        def force_stop(name):
-            module = self.modules[name]
-            force = getattr(module, '_force_stop', None)
-            if callable(force):
+        def stop_after_dependencies(name, module):
+            try:
+                for dependency in self.shutdown_after.get(name, ()):
+                    finished[dependency].wait()
+                self._stop_module(name, module)
+            finally:
+                finished[name].set()
+
+        workers = [
+            threading.Thread(target=stop_after_dependencies, args=(name, module),
+                             name=f'shutdown-{name}', daemon=True)
+            for name, module in self.modules.items()
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+
+    def _stop_module(self, name, module):
+        deadline = time.monotonic() + SHUTDOWN_TIMEOUT
+        error = None
+
+        def stop_and_join():
+            nonlocal error
+            try:
+                if name in self.shutdown_callbacks:
+                    remaining = max(0, deadline - time.monotonic())
+                    log_deadline = (datetime.now(timezone.utc) - self.bus.logger.start_time).total_seconds() + remaining
+                    self.bus.send_shutdown(name, {'reason': self.shutdown_reason,
+                                                  'timeout': remaining, 'deadline': log_deadline})
+                else:
+                    module.request_stop()
+                module.join()
+                run_error = getattr(module, '_run_error', None)
+                if isinstance(run_error, Exception):
+                    raise run_error
+                if name == 'app' and self.app_waiter is not None:
+                    self.app_waiter.join()
+            except Exception as exc:
+                error = exc
+
+        worker = threading.Thread(target=stop_and_join, name=f'stop-{name}', daemon=True)
+        worker.start()
+        worker.join(max(0, deadline - time.monotonic()))
+        if worker.is_alive():
+            g_logger.error('Shutdown timeout in %s: %s', self.state, name)
+        elif error is not None:
+            g_logger.error('Shutdown failed in %s: %s: %s', self.state, name, error)
+        else:
+            return
+
+        self.bus.handle(name).shutdown()
+        force = getattr(module, '_force_stop', None)
+        if callable(force):
+            def force_and_join():
                 try:
                     force()
                     module.join()
                 except Exception:
                     g_logger.exception('Forced shutdown failed: %s', name)
 
-        def stop_and_join(name, module):
-            try:
-                if name in self.shutdown_callbacks:
-                    remaining = max(0, deadline - time.monotonic())
-                    self.bus.send_shutdown(name, {'reason': self.shutdown_reason,
-                                                  'timeout': remaining, 'deadline': log_deadline})
-                else:
-                    module.request_stop()
-                module.join()
-                error = getattr(module, '_run_error', None)
-                if isinstance(error, Exception):
-                    raise error
-                if name == 'app' and self.app_waiter is not None:
-                    self.app_waiter.join()
-            except Exception as error:
-                failures[name] = error
-
-        for name, module in self.modules.items():
-            if self.shutdown_groups.get(name, 'controller') == group:
-                worker = threading.Thread(target=stop_and_join, args=(name, module),
-                                          name=f'stop-{name}', daemon=True)
-                workers[name] = worker
-                worker.start()
-        for name, worker in workers.items():
-            worker.join(max(0, deadline - time.monotonic()))
-            if worker.is_alive():
-                g_logger.error('Shutdown timeout in %s: %s', state, name)
-            elif name in failures:
-                g_logger.error('Shutdown failed in %s: %s: %s', state, name, failures[name])
-            else:
-                continue
-            self.bus.handle(name).shutdown()
-            if callable(getattr(self.modules[name], '_force_stop', None)):
-                force_workers.append(threading.Thread(target=force_stop, args=(name,),
-                                                      name=f'force-stop-{name}', daemon=True))
-        # One shared cancellation allowance, never one second per module.
-        force_deadline = time.monotonic() + 1.0
-        for worker in force_workers:
+            worker = threading.Thread(target=force_and_join, name=f'force-stop-{name}', daemon=True)
             worker.start()
-        for worker in force_workers:
-            worker.join(max(0, force_deadline - time.monotonic()))
+            worker.join(1.0)
             if worker.is_alive():
-                g_logger.error('Forced shutdown timeout: %s', worker.name)
+                g_logger.error('Forced shutdown timeout: %s', name)
 
 
 def record(config, log_prefix, log_filename=None, duration_sec=None):
