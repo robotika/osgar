@@ -10,3 +10,6 @@ class ShutdownTester(Node):
         if data > 3.0:
             logging.getLogger(__name__).info('Requesting stop at tick %.3f', data)
             self.bus.request_stop()
+
+    def on_shutdown(self, data):
+        self.request_stop()

@@ -8,7 +8,6 @@ import os
 import signal
 import threading
 import logging
-import math
 import time
 from datetime import datetime, timezone
 
@@ -18,6 +17,9 @@ from osgar.bus import Bus
 
 g_logger = logging.getLogger(__name__)
 
+SHUTDOWN_TIMEOUT = 5.0
+
+
 class Recorder:
     def __init__(self, config, logger):
         self.stop_requested = threading.Event()
@@ -26,19 +28,10 @@ class Recorder:
         self.app_waiter = None
         self.state = 'RUNNING'
         self.shutdown_reason = 'requested'
-        self.shutdown_protocols = {}
-        self.shutdown_timeout = config.get('shutdown_timeout', 5.0)
-        if (not isinstance(self.shutdown_timeout, (int, float))
-                or not math.isfinite(self.shutdown_timeout) or self.shutdown_timeout <= 0):
-            raise ValueError('shutdown_timeout must be a positive finite number of seconds')
         self.shutdown_groups = {}
         for name, module_config in config['modules'].items():
             if name == '_system':
                 raise ValueError('_system is reserved for lifecycle messages')
-            protocol = module_config.get('shutdown_protocol', 'legacy')
-            if protocol not in ('legacy', 'messages'):
-                raise ValueError(f'Unknown shutdown_protocol for {name}: {protocol!r}')
-            self.shutdown_protocols[name] = protocol
             group = module_config.get('shutdown_group', 'controller')
             if group not in ('controller', 'transport'):
                 raise ValueError(f'Unknown shutdown_group for {name}: {group!r}')
@@ -57,14 +50,18 @@ class Recorder:
                 bus_handle.config_out = module_config['out']
             self.modules[module_name] = klass(module_config_init, bus=bus_handle)
 
+        self.shutdown_callbacks = {
+            name for name, module in self.modules.items()
+            if callable(getattr(module, 'on_shutdown', None))
+        }
         for sender, receiver in config['links']:
-            if (receiver.endswith('.shutdown')
-                    and self.shutdown_protocols.get(receiver.split('.')[0]) == 'messages'):
+            name, channel = receiver.split('.')
+            if channel == 'shutdown' and name in self.shutdown_callbacks:
                 raise ValueError('shutdown is a reserved system input')
             self.bus.connect(sender, receiver, self.modules)
 
-        for name, protocol in self.shutdown_protocols.items():
-            if protocol == 'messages':
+        for name in self.modules:
+            if name in self.shutdown_callbacks:
                 self.bus.enable_shutdown(name)
 
         signal.signal(signal.SIGINT, self.request_stop)
@@ -107,15 +104,15 @@ class Recorder:
     def _stop_group(self, group, state):
         self.state = state
         g_logger.info('Shutdown phase: %s', state)
-        deadline = time.monotonic() + self.shutdown_timeout
-        log_deadline = (datetime.now(timezone.utc) - self.bus.logger.start_time).total_seconds() + self.shutdown_timeout
+        deadline = time.monotonic() + SHUTDOWN_TIMEOUT
+        log_deadline = (datetime.now(timezone.utc) - self.bus.logger.start_time).total_seconds() + SHUTDOWN_TIMEOUT
         workers = {}
         failures = {}
         force_workers = []
 
         def force_stop(name):
             module = self.modules[name]
-            force = getattr(module, 'force_stop', None)
+            force = getattr(module, '_force_stop', None)
             if callable(force):
                 try:
                     force()
@@ -125,18 +122,16 @@ class Recorder:
 
         def stop_and_join(name, module):
             try:
-                if self.shutdown_protocols.get(name) == 'messages':
+                if name in self.shutdown_callbacks:
                     remaining = max(0, deadline - time.monotonic())
-                    self.bus.send_shutdown(name, {'phase': 'prepare', 'reason': self.shutdown_reason,
+                    self.bus.send_shutdown(name, {'reason': self.shutdown_reason,
                                                   'timeout': remaining, 'deadline': log_deadline})
-                    if not self.bus.handle(name).shutdown_ready_event.wait(max(0, deadline - time.monotonic())):
-                        raise TimeoutError('shutdown readiness not received')
-                    self.bus.send_shutdown(name, {'phase': 'close', 'reason': self.shutdown_reason,
-                                                  'timeout': max(0, deadline - time.monotonic()),
-                                                  'deadline': log_deadline})
                 else:
                     module.request_stop()
                 module.join()
+                error = getattr(module, '_run_error', None)
+                if isinstance(error, Exception):
+                    raise error
                 if name == 'app' and self.app_waiter is not None:
                     self.app_waiter.join()
             except Exception as error:
@@ -152,12 +147,12 @@ class Recorder:
             worker.join(max(0, deadline - time.monotonic()))
             if worker.is_alive():
                 g_logger.error('Shutdown timeout in %s: %s', state, name)
-                self.bus.handle(name).shutdown()
-                force_workers.append(threading.Thread(target=force_stop, args=(name,),
-                                                      name=f'force-stop-{name}', daemon=True))
             elif name in failures:
                 g_logger.error('Shutdown failed in %s: %s: %s', state, name, failures[name])
-                self.bus.handle(name).shutdown()
+            else:
+                continue
+            self.bus.handle(name).shutdown()
+            if callable(getattr(self.modules[name], '_force_stop', None)):
                 force_workers.append(threading.Thread(target=force_stop, args=(name,),
                                                       name=f'force-stop-{name}', daemon=True))
         # One shared cancellation allowance, never one second per module.

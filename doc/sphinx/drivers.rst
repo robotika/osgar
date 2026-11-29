@@ -74,7 +74,7 @@ During a live run, ``request_stop()`` queues a shutdown sentinel without
 cancelling ``main()``. The bus loop drains earlier messages and returns;
 ``main()`` must then finish its connection cleanup, including awaited context
 managers or ``finally`` blocks. Background tasks must also finish or be cancelled
-by the driver. After a shutdown timeout, ``force_stop()`` cancels blocked async
+by the driver. After a shutdown timeout, the recorder cancels blocked async
 work; allow that cancellation to propagate. Low-level async communication drivers
 should use the ``transport`` shutdown group so controllers can send final commands.
 

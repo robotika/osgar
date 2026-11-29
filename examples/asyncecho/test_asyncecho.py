@@ -24,7 +24,7 @@ class ExampleAsyncEchoTest(unittest.TestCase):
         app = EchoApp(config={}, bus=bus.handle('app'))
         def stop():
             for node in (echo_driver, app):
-                node.force_stop()
+                node._force_stop()
                 node.join(2)
         self.addCleanup(stop)
 

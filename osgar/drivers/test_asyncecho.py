@@ -47,7 +47,7 @@ class AsyncEchoTest(unittest.TestCase):
     def start_device(self, bus):
         device = AsyncEcho(config={}, bus=bus.handle('asyncecho'))
         def stop():
-            device.force_stop()
+            device._force_stop()
             device.join(2)
         self.addCleanup(stop)
         device.start()

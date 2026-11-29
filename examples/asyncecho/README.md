@@ -77,7 +77,7 @@ finishes its awaited connection cleanup. In this example, `AsyncEcho` closes the
 server and client connections, and the base class cancels remaining tasks before
 closing the event loop. The example marks the echo driver as a transport so it
 stays available while the application stops. If cleanup exceeds the recorder's
-deadline, `force_stop()` requests cancellation; allow it to propagate.
+deadline, the recorder requests cancellation; allow it to propagate.
 
 The automated echo tests use `socket.socketpair()` and a mocked server factory.
 They exercise real asyncio streams and bus communication without binding a TCP

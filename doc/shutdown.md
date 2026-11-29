@@ -1,45 +1,36 @@
 # Graceful shutdown in the threaded recorder
 
-`bus.request_stop()` requests shutdown of the entire run. It wakes the recorder
-without closing any module's communication. `bus.shutdown()` remains local to
-one handle. SIGINT, application completion (the legacy `app` behavior), and
-`--duration` use the same teardown sequence.
+Call `self.bus.request_stop()` to request shutdown of the whole run. This
+wakes the recorder and keeps module communication available for cleanup.
+SIGINT, application completion, and `--duration` start the same sequence.
+Use `self.request_stop()` in a node to stop that node. The underlying
+`bus.shutdown()` stops a single bus handle.
 
-The recorder moves through these states:
+The recorder moves through four stages:
 
-1. `RUNNING`: normal operation.
-2. `STOPPING`: prepare controllers, wait for their readiness, then close them.
-   Transports and the logger remain available for commands and responses.
-3. `DRAINING`: prepare and close transports. Queue-based transports can process
-   commands queued before their shutdown sentinel.
-4. `CLOSED`: seal bus handles against late publications and close the log.
+1. `RUNNING` runs the modules normally.
+2. `STOPPING` asks controllers to stop and waits for them to exit. Transports
+   and the logger stay available for final commands and responses.
+3. `DRAINING` stops transports. Queue-based transports process commands
+   queued before their shutdown sentinel.
+4. `CLOSED` seals the bus against late publications and closes the log.
 
-Each module's shutdown coordination and join run in a dedicated daemon worker.
-Modules in a group prepare concurrently. A module reporting readiness receives
-`close`; the recorder waits for its join to finish. The recorder waits for the
-whole controller group before preparing any transport. No ordering within a
-group is promised.
+Modules in each group stop concurrently. Returning from `join()` must mean
+all of the module's threads have finished.
 
-Existing modules default to `"shutdown_protocol": "legacy"`: the recorder calls
-their existing `request_stop()` and `join()` methods without lifecycle messages.
-Returning from `join()` must mean all of that module's threads have finished.
-This fallback preserves existing drivers while they adopt the message protocol.
+## Configure transport ordering
 
-## Configuration
-
-Modules default to `"shutdown_group": "controller"`. Mark the low-level
-transports that must remain available during controller cleanup explicitly:
+Modules default to the controller group. Mark modules that must stay
+available during controller cleanup with `"shutdown_group": "transport"`.
+For example, a CAN-over-serial bridge can stay in the controller group
+while its underlying serial driver goes in the transport group.
 
 ```json
 {
   "version": 2,
   "robot": {
-    "shutdown_timeout": 5.0,
     "modules": {
-      "controller": {
-        "driver": "myrobot.controller:Controller",
-        "shutdown_protocol": "messages"
-      },
+      "controller": {"driver": "myrobot.controller:Controller"},
       "serial": {
         "driver": "serial",
         "shutdown_group": "transport",
@@ -51,127 +42,67 @@ transports that must remain available during controller cleanup explicitly:
 }
 ```
 
-`shutdown_timeout` is a positive number of seconds, defaulting to 5, for each
-group as a whole. `--duration 10` begins graceful shutdown after 10 seconds;
-cleanup may take up to two additional group timeouts, plus a shared one-second
-forced-cancellation allowance for each group that fails or times out. A global request can
-begin shutdown earlier. Timeout or cleanup failure is logged, and teardown
-continues to the next group. This bounds waiting for stop methods and joins;
-Python cannot forcibly terminate a stuck thread or interrupt arbitrary device
-I/O. Drivers still need finite I/O timeouts. A surviving non-daemon thread can
-keep the process alive. Synchronous slot handlers must also return promptly:
-they execute while the logger lock is held and can delay final log closure.
+## Add shutdown behavior to a module
 
-After a timeout or cleanup failure, the recorder shuts down the local handle
-and calls the module's optional `force_stop()` in a bounded daemon worker.
-`AsyncNode.force_stop()` cancels blocked async work. The cancellation allowance
-is shared by all failed modules in the group. Modules must allow cancellation
-to propagate; a coroutine that suppresses it indefinitely still cannot be
-forcibly terminated by Python.
+Define `on_shutdown(self, data)` to receive one queued shutdown message.
+Modules without this callback use their existing `request_stop()` method.
+The standard `Node` and `AsyncNode` loops dispatch the callback. If you
+write your own loop, dispatch the reserved `shutdown` input yourself or
+call `update()` or `update_async()`. The recorder wires the input
+automatically. The `_system` module name is reserved.
 
-## Lifecycle messages and final commands
-
-Opt in with `"shutdown_protocol": "messages"` on the module configuration.
-The framework provides a reserved `shutdown` input, handled by
-`on_shutdown(self, data)` just like any other input. No configuration links are
-required or permitted for that input when opted in. `_system` is a reserved
-module name.
-
-Messages contain:
-
-```python
-{'phase': 'prepare', 'reason': 'duration', 'timeout': 5.0, 'deadline': 15.0}
-```
-
-`deadline` is in seconds relative to the log's start, on the same timeline as
-`self.time.total_seconds()`. Both phases share the group's deadline; `timeout`
-is the remaining group budget at publication. The recorder enforces its timeout
-using a monotonic clock. Reasons are `requested`, `duration`, `sigint`, or
-`exception`. In replay, compare deadlines against recorded bus time rather than
-the current wall clock.
-
-For a controller without device acknowledgements:
-
-```python
-class Controller(Node):
-    def on_shutdown(self, data):
-        if data['phase'] == 'prepare':
-            self.stopping = True  # normal handlers must stop generating commands
-            self.publish('raw', b'STOP\n')
-            self.bus.shutdown_ready()
-        elif data['phase'] == 'close':
-            super().on_shutdown(data)
-```
-
-The default `Node.on_shutdown(data)` reports immediate readiness on `prepare`
-and calls local `request_stop()` on `close`. During prepare the processing loop,
-`listen()`, and communication remain alive. Reporting readiness is explicit,
-idempotent, and does not close the handle. The subsequent close message ends
-the node normally. Do not block inside the handler waiting for a response:
-return so that ordinary input handlers can process it.
-
-`AsyncNode` dispatches both ordinary and async `on_shutdown(self, data)` handlers.
-Its normal `request_stop()` queues the local shutdown sentinel without cancelling
-`main()`. The bus loop drains earlier messages, then returns so async context
-managers and `finally` blocks can finish. Only `force_stop()` requests task
-cancellation. Custom `main()` implementations must finish when `listen_loop()`
-returns, rather than wait forever for an unrelated background task. Await or
-cancel those background tasks during cleanup. Place low-level async transports
-in the transport shutdown group, just as for synchronous TCP or serial drivers.
-
-This replaces the earlier zero-argument `on_shutdown()` cleanup hook. Local
-shutdown or an unexpected thread exit does not call the handler automatically.
-Nodes overriding `run()` must dispatch the lifecycle input themselves or retain
-legacy stop-and-join behavior. An opted-in node that has already exited cannot
-report readiness and will consume the group's timeout.
-
-The system logs messages as `_system.shutdown_<module>` and readiness as
-`<module>._shutdown_ready`. These stream names are reserved. Replay automatically
-maps the system stream to the module's `shutdown` input, and strict replay checks
-readiness along with other outputs. Forced replay also supports the protocol.
-During replay, `bus.request_stop()` does not terminate the node: it continues
-through the recorded lifecycle inputs. Local `bus.shutdown()` still exits
-immediately. Logs predating the lifecycle protocol contain no shutdown inputs
-to replay.
-
-## Waiting for device acknowledgements
-
-On prepare, send the final command but defer `shutdown_ready()` until the normal
-device input handler recognizes the matching acknowledgement:
+For a controller that only needs to send a final command:
 
 ```python
 def on_shutdown(self, data):
-    if data['phase'] == 'prepare':
-        self.stopping = True
-        self.publish('raw', make_stop_command())
-    else:
-        super().on_shutdown(data)
-
-def on_raw(self, data):
-    # Parse/framing and correlation belong to the device protocol driver.
-    if self.stopping and is_ack_for_pending_stop(data):
-        self.bus.shutdown_ready()
+    self.publish('raw', b'STOP\n')
+    self.request_stop()
 ```
 
-Only signal readiness after all required cleanup is complete. Handle framing,
-command identifiers, stale acknowledgements, and retransmission according to
-the device's protocol. Repeated lifecycle callbacks represent phase changes,
-not readiness polling. After reporting readiness, a controller must stop
-generating device commands.
+If the controller needs a device acknowledgement, send the command and
+return from the callback so the normal input handler can receive the reply.
+Stop issuing ordinary commands once shutdown starts.
 
-TCP, serial, and PeakCAN output loops use `listen()` until the shutdown sentinel,
-so commands already queued ahead of it are processed before output exits.
-Transports with different loop behavior need their own drain implementation.
-For a CAN-over-serial bridge, leave the protocol bridge in the controller group
-and put the underlying serial driver in the transport group, so the bridge's
-final CAN instruction can still be forwarded.
+```python
+def on_shutdown(self, data):
+    self.stopping = True
+    self.publish('raw', make_stop_command())
 
-This protocol allows controllers to wait for acknowledgements; it does not
-invent an acknowledgement for devices that have none. A transport write
-completing does not prove that a device received or applied the instruction.
-Transport-specific flushing and partial-write handling remain driver concerns.
-No acknowledgement before the deadline is a failed graceful shutdown: the
-recorder logs the timeout, forces local shutdown, and proceeds. Late commands
-can miss the transport's shutdown sentinel after a timeout.
+def on_raw(self, data):
+    if self.stopping and is_ack_for_pending_stop(data):
+        self.request_stop()
+```
 
-These phases apply to `osgar.record`, not the separate ZeroMQ router backend.
+Framing and acknowledgement correlation belong to the device protocol
+driver. A transport write alone provides no confirmation that a device
+applied the command.
+
+The message includes `reason`, `timeout`, and `deadline`. Reasons are
+`requested`, `duration`, `sigint`, and `exception`. The timeout is
+the remaining group budget in seconds. The deadline is in seconds from the
+start of the log, on the same timeline as `self.time.total_seconds()`.
+The recorder enforces the budget with a monotonic clock.
+
+Messages are logged as `_system.shutdown_<module>`. Replay uses that
+stream as the module's shutdown input. During replay, a global stop request
+allows playback to continue to the recorded message or the end of the log.
+Local shutdown ends replay immediately.
+
+## Deadlines and async cleanup
+
+The recorder waits up to five seconds for each group. When a module
+times out, the recorder logs the failure, shuts down its local bus handle,
+and continues teardown. For async modules it also requests task cancellation,
+with up to one additional second shared by the group. Let cancellation
+propagate so cleanup can finish.
+
+A normal `AsyncNode.request_stop()` drains queued inputs and lets
+`listen_loop()` return. Custom `main()` implementations should finish
+when that loop returns and handle their background tasks during cleanup.
+
+Use finite device I/O timeouts. Python cannot forcibly terminate a stuck
+thread, and a surviving non-daemon thread can keep the process alive.
+Synchronous slot handlers execute under the logger lock, so a blocked
+slot can delay final log closure.
+
+These stages apply to the threaded recorder.

@@ -39,9 +39,13 @@ class FinalCommandNode(Node):
         bus.register('raw')
 
     def on_shutdown(self, data):
-        if data['phase'] == 'prepare':
-            self.publish('raw', b'STOP')
-        super().on_shutdown(data)
+        self.publish('raw', b'STOP')
+        self.request_stop()
+
+
+class FailingShutdownNode(Node):
+    def on_shutdown(self, data):
+        raise RuntimeError('cleanup failed')
 
 
 class ShutdownTransport(LogSocket):
@@ -56,20 +60,17 @@ class ShutdownTransport(LogSocket):
 class AcknowledgedStopNode(FinalCommandNode):
     def __init__(self, config, bus):
         super().__init__(config, bus)
-        self.phases = []
         self.response = b''
+        self.stopping = False
 
     def on_shutdown(self, data):
-        self.phases.append(data['phase'])
-        if data['phase'] == 'prepare':
-            self.publish('raw', b'STOP')
-        else:
-            super().on_shutdown(data)
+        self.stopping = True
+        self.publish('raw', b'STOP')
 
     def on_raw(self, data):
         self.response += data
-        if self.phases == ['prepare'] and self.response == b'ACK':
-            self.bus.shutdown_ready()
+        if self.stopping and self.response == b'ACK':
+            self.request_stop()
 
 
 class AsyncShutdownTransport(AsyncNode):
@@ -90,16 +91,18 @@ class AsyncShutdownTransport(AsyncNode):
             self.cleaned = True
 
 
+class CallbackAsyncShutdownTransport(AsyncShutdownTransport):
+    async def on_shutdown(self, data):
+        self.request_stop()
+
+
 class StalledAsyncShutdown(AsyncNode):
     def __init__(self, config, bus):
         super().__init__(config, bus)
         self.cleaned = False
 
     async def on_shutdown(self, data):
-        if data['phase'] == 'prepare':
-            await asyncio.Event().wait()
-        else:
-            super().on_shutdown(data)
+        await asyncio.Event().wait()
 
     async def main(self):
         try:
@@ -132,7 +135,7 @@ class RecorderTest(unittest.TestCase):
 
     def test_replay_stop_request_preserves_lifecycle_messages(self):
         config = {'version': 2, 'robot': {'modules': {
-            'dummy': {'driver': 'osgar.shutdown:ShutdownTester', 'shutdown_protocol': 'messages'},
+            'dummy': {'driver': 'osgar.shutdown:ShutdownTester'},
         }, 'links': [['timer.tick', 'dummy.tick']]}}
         with tempfile.TemporaryDirectory() as directory:
             filename = os.path.join(directory, 'shutdown.log')
@@ -140,17 +143,15 @@ class RecorderTest(unittest.TestCase):
                 logger.write(0, str(config).encode('ascii'), dt=timedelta())
                 tick = logger.register('timer.tick')
                 lifecycle = logger.register('_system.shutdown_dummy')
-                ready = logger.register('dummy._shutdown_ready')
                 logger.write(tick, serialize(3.1), dt=timedelta(seconds=3.1))
-                logger.write(lifecycle, serialize({'phase': 'prepare'}), dt=timedelta(seconds=3.2))
-                logger.write(ready, serialize(True), dt=timedelta(seconds=3.3))
-                logger.write(lifecycle, serialize({'phase': 'close'}), dt=timedelta(seconds=3.4))
+                logger.write(lifecycle, serialize({'reason': 'requested'}), dt=timedelta(seconds=3.2))
             for force in (False, True):
                 with self.subTest(force=force):
-                    phases = []
+                    received = False
                     def on_shutdown(node, data):
-                        phases.append(data['phase'])
-                        Node.on_shutdown(node, data)
+                        nonlocal received
+                        received = True
+                        node.request_stop()
                     args = SimpleNamespace(logfile=filename, config=None, params=None, module='dummy',
                                            debug=False, ignore=None, force=force, duration=None, output=None)
                     node = replay(args)
@@ -158,17 +159,17 @@ class RecorderTest(unittest.TestCase):
                         with patch.object(ShutdownTester, 'on_shutdown', on_shutdown):
                             with self.assertRaises(SystemExit):
                                 node.run()
-                        self.assertEqual(phases, ['prepare', 'close'])
+                        self.assertTrue(received)
                     finally:
                         node.bus.reader.close()
 
     def test_async_transport_drains_and_finishes_cleanup(self):
-        for protocol in ('legacy', 'messages'):
-            with self.subTest(protocol=protocol), tempfile.TemporaryDirectory() as directory:
+        for driver in ('AsyncShutdownTransport', 'CallbackAsyncShutdownTransport'):
+            with self.subTest(driver=driver), tempfile.TemporaryDirectory() as directory:
                 config = {'modules': {
-                    'transport': {'driver': 'osgar.test_record:AsyncShutdownTransport',
-                                  'shutdown_group': 'transport', 'shutdown_protocol': protocol},
-                    'controller': {'driver': 'osgar.test_record:FinalCommandNode', 'shutdown_protocol': 'messages'},
+                    'transport': {'driver': f'osgar.test_record:{driver}',
+                                  'shutdown_group': 'transport'},
+                    'controller': {'driver': 'osgar.test_record:FinalCommandNode'},
                 }, 'links': [['controller.raw', 'transport.raw']]}
                 with LogWriter(filename=os.path.join(directory, 'async.log')) as logger:
                     with Recorder(config, logger) as recorder:
@@ -178,9 +179,10 @@ class RecorderTest(unittest.TestCase):
                     self.assertTrue(transport.cleaned)
                     self.assertFalse(transport.is_alive())
 
+    @patch('osgar.record.SHUTDOWN_TIMEOUT', 0.05)
     def test_async_timeout_cancels_blocked_handler(self):
-        config = {'shutdown_timeout': 0.05, 'modules': {
-            'controller': {'driver': 'osgar.test_record:StalledAsyncShutdown', 'shutdown_protocol': 'messages'},
+        config = {'modules': {
+            'controller': {'driver': 'osgar.test_record:StalledAsyncShutdown'},
         }, 'links': []}
         with tempfile.TemporaryDirectory() as directory:
             with LogWriter(filename=os.path.join(directory, 'timeout.log')) as logger:
@@ -195,7 +197,7 @@ class RecorderTest(unittest.TestCase):
     def test_device_acknowledgement_and_replay(self):
         config = {'modules': {
             'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_group': 'transport'},
-            'controller': {'driver': 'osgar.test_record:AcknowledgedStopNode', 'shutdown_protocol': 'messages'},
+            'controller': {'driver': 'osgar.test_record:AcknowledgedStopNode'},
         }, 'links': [['controller.raw', 'tcp.raw'], ['tcp.raw', 'controller.raw']]}
         with tempfile.TemporaryDirectory() as directory:
             filename = os.path.join(directory, 'ack.log')
@@ -207,14 +209,12 @@ class RecorderTest(unittest.TestCase):
                     def device():
                         transport.device.settimeout(1)
                         command = transport.device.recv(4)
-                        observations.append((command, transport.bus.is_alive(),
-                                             recorder.bus.handle('controller').shutdown_ready_event.is_set()))
+                        observations.append((command, transport.bus.is_alive()))
                         transport.device.sendall(b'ACK')
                     responder = threading.Thread(target=device, daemon=True)
                     responder.start()
                 responder.join(1)
-                self.assertEqual(observations, [(b'STOP', True, False)])
-                self.assertEqual(recorder.modules['controller'].phases, ['prepare', 'close'])
+                self.assertEqual(observations, [(b'STOP', True)])
                 transport.socket.close()
                 transport.device.close()
             for force in (False, True):
@@ -224,15 +224,14 @@ class RecorderTest(unittest.TestCase):
                 try:
                     with self.assertRaises(SystemExit):
                         node.run()
-                    self.assertEqual(node.phases, ['prepare', 'close'])
                     self.assertEqual(node.response, b'ACK')
                 finally:
                     node.bus.reader.close()
-
+    @patch('osgar.record.SHUTDOWN_TIMEOUT', 0.1)
     def test_missing_acknowledgement_times_out(self):
-        config = {'shutdown_timeout': 0.1, 'modules': {
+        config = {'modules': {
             'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_group': 'transport'},
-            'controller': {'driver': 'osgar.test_record:AcknowledgedStopNode', 'shutdown_protocol': 'messages'},
+            'controller': {'driver': 'osgar.test_record:AcknowledgedStopNode'},
         }, 'links': [['controller.raw', 'tcp.raw'], ['tcp.raw', 'controller.raw']]}
         with tempfile.TemporaryDirectory() as directory:
             with LogWriter(filename=os.path.join(directory, 'timeout.log')) as logger:
@@ -240,7 +239,6 @@ class RecorderTest(unittest.TestCase):
                     with Recorder(config, logger) as recorder:
                         pass
                 self.assertIn('STOPPING', '\n'.join(logs.output))
-                self.assertFalse(recorder.bus.handle('controller').shutdown_ready_event.is_set())
                 recorder.modules['controller'].join(1)
                 transport = recorder.modules['tcp']
                 self.assertFalse(transport.output_thread.is_alive())
@@ -281,7 +279,7 @@ class RecorderTest(unittest.TestCase):
         config = {'modules': {
             # Deliberately put the transport first: configuration order must not matter.
             'tcp': {'driver': 'osgar.test_record:ShutdownTransport', 'shutdown_group': 'transport'},
-            'controller': {'driver': 'osgar.test_record:FinalCommandNode', 'shutdown_protocol': 'messages'},
+            'controller': {'driver': 'osgar.test_record:FinalCommandNode'},
         }, 'links': [['controller.raw', 'tcp.raw']]}
         with tempfile.TemporaryDirectory() as directory:
             filename = os.path.join(directory, 'shutdown.log')
@@ -306,17 +304,17 @@ class RecorderTest(unittest.TestCase):
             with LogReader(filename) as reader:
                 lifecycle = [(timestamp, deserialize(data)) for timestamp, stream, data in reader
                              if stream == lifecycle_stream]
-            self.assertEqual([data['phase'] for _, data in lifecycle], ['prepare', 'close'])
-            self.assertEqual(lifecycle[0][1]['deadline'], lifecycle[1][1]['deadline'])
+            self.assertEqual(len(lifecycle), 1)
             for timestamp, data in lifecycle:
                 self.assertGreaterEqual(data['deadline'], 100)
                 self.assertAlmostEqual(data['deadline'] - timestamp.total_seconds(), data['timeout'], delta=0.1)
 
+    @patch('osgar.record.SHUTDOWN_TIMEOUT', 0.05)
     def test_stalled_stop_does_not_block_other_modules(self):
         release = threading.Event()
         entered = threading.Event()
         finished = threading.Event()
-        recorder = Recorder({'modules': {}, 'links': [], 'shutdown_timeout': 0.05}, MagicMock())
+        recorder = Recorder({'modules': {}, 'links': []}, MagicMock())
         stalled = MagicMock()
         def wait_forever():
             entered.set()
@@ -340,13 +338,8 @@ class RecorderTest(unittest.TestCase):
             self.assertTrue(finished.wait(1))
 
     def test_shutdown_configuration_validation(self):
-        for timeout in (0, -1, float('inf'), float('nan'), '5'):
-            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
-                Recorder({'modules': {}, 'shutdown_timeout': timeout}, MagicMock())
         with self.assertRaises(ValueError):
             Recorder({'modules': {'bad': {'shutdown_group': 'unknown'}}}, MagicMock())
-        with self.assertRaises(ValueError):
-            Recorder({'modules': {'bad': {'shutdown_protocol': 'unknown'}}}, MagicMock())
         with self.assertRaises(ValueError):
             Recorder({'modules': {'_system': {}}}, MagicMock())
 
@@ -362,9 +355,25 @@ class RecorderTest(unittest.TestCase):
         transport.request_stop.assert_called_once_with()
         self.assertEqual(recorder.state, 'CLOSED')
 
+    def test_callback_crash_is_reported_as_failed_shutdown(self):
+        config = {'modules': {
+            'controller': {'driver': 'osgar.test_record:FailingShutdownNode'},
+        }, 'links': []}
+        with tempfile.TemporaryDirectory() as directory:
+            with LogWriter(filename=os.path.join(directory, 'failure.log')) as logger:
+                with patch('threading.excepthook') as thread_error:
+                    with self.assertLogs('osgar.record', level='ERROR') as logs:
+                        with Recorder(config, logger) as recorder:
+                            pass
+                thread_error.assert_called_once()
+                self.assertIn('Shutdown failed in STOPPING: controller: cleanup failed',
+                              '\n'.join(logs.output))
+                self.assertEqual(recorder.state, 'CLOSED')
+
+    @patch('osgar.record.SHUTDOWN_TIMEOUT', 0.05)
     def test_transport_drain_timeout(self):
         release, finished = threading.Event(), threading.Event()
-        recorder = Recorder({'modules': {}, 'links': [], 'shutdown_timeout': 0.05}, MagicMock())
+        recorder = Recorder({'modules': {}, 'links': []}, MagicMock())
         transport = MagicMock()
         def stalled_join():
             release.wait()

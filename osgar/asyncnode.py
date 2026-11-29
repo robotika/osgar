@@ -81,6 +81,9 @@ class AsyncNode(Node):
             self.loop.run_until_complete(self._main_task)
         except (asyncio.CancelledError, BusShutdownException):
             pass
+        except Exception as error:
+            self._run_error = error
+            raise
         finally:
             try:
                 pending = [t for t in asyncio.all_tasks(self.loop) if not t.done()]
@@ -90,6 +93,9 @@ class AsyncNode(Node):
                     self.loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
                 if hasattr(self.loop, "shutdown_default_executor"):
                     self.loop.run_until_complete(self.loop.shutdown_default_executor())
+            except Exception as error:
+                self._run_error = error
+                raise
             finally:
                 self.loop.close()
                 self.loop = None
@@ -98,7 +104,7 @@ class AsyncNode(Node):
         """Drain queued input, then let main() finish its async cleanup."""
         self.bus.shutdown()
 
-    def force_stop(self):
+    def _force_stop(self):
         """Cancel blocked async work after the graceful shutdown deadline."""
         self.bus.shutdown()
         self._force_stop_requested.set()

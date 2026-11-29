@@ -48,7 +48,7 @@ class TestAsyncNode(unittest.TestCase):
             self.assertEqual(node.sent, [b'STOP'])
             self.assertTrue(node.cleaned)
         finally:
-            node.force_stop()
+            node._force_stop()
             node.join(2)
 
     def test_force_stop_before_start(self):
@@ -56,7 +56,7 @@ class TestAsyncNode(unittest.TestCase):
             async def main(self):
                 await asyncio.Event().wait()
         node = SleepingNode({}, Bus(create_mock_logger()).handle('node'))
-        node.force_stop()
+        node._force_stop()
         node.start()
         node.join(2)
         self.assertFalse(node.is_alive())
