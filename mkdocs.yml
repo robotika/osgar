@@ -1,0 +1,23 @@
+site_name: OSGAR Documentation
+site_url: https://robotika.github.io/osgar/
+repo_url: https://github.com/robotika/osgar
+edit_uri: edit/master/doc/
+docs_dir: doc
+exclude_docs: |
+  /requirements.txt
+markdown_extensions:
+  - footnotes
+validation:
+  links:
+    anchors: warn
+nav:
+  - Home: index.md
+  - Tutorial: tutorial.md
+  - Developer deep dive: deep_dive.md
+  - Logging: logging.md
+  - Drivers: drivers.md
+  - Message types: msgtypes.md
+  - CAN bus bridge: can.md
+  - ROS proxy: rosproxy.md
+  - Robot Eduro: eduro.md
+  - Glossary: glossary.md

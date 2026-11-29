@@ -195,7 +195,7 @@ Inside coroutines, use async I/O and `await self.sleep_async(seconds)` rather th
 
 During a live run, `request_stop()` shuts down the bus handle and requests cancellation of `main()`. Allow cancellation to propagate through handlers so context managers and `finally` blocks can release resources. The base class then cancels remaining tasks and closes the event loop. Subclasses that start additional tasks must also arrange for them to finish when the main operation ends.
 
-See the runnable [AsyncEcho example](../examples/asyncecho/README.md) for a TCP server and an application connected through the bus. Replay considerations are described in [Replay and Visualization](#11-replay-and-visualization-osgarreplay).
+See the runnable [AsyncEcho example](https://github.com/robotika/osgar/tree/master/examples/asyncecho) for a TCP server and an application connected through the bus. Replay considerations are described in [Replay and Visualization](#11-replay-and-visualization-osgarreplay).
 
 ## 7. Module Linking and I/O Names
 
