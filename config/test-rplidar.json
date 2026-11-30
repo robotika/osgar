@@ -4,7 +4,7 @@
     "modules": {
       "lidar": {
           "driver": "rplidar",
-          "in": ["raw"],
+          "in": ["raw", "tick"],
           "out": ["raw", "scan"],
           "init": {
             "scan_size": 360
@@ -12,6 +12,7 @@
       },
       "serial": {
           "driver": "serial",
+          "shutdown_after": ["lidar"],
           "in": ["raw"],
           "out": ["raw"],
           "init": {
@@ -19,9 +20,14 @@
             "speed": 115200,
             "reset": true
           }
+      },
+      "timer": {
+          "driver": "timer",
+          "init": {"sleep": 0.25}
       }
     },
     "links": [["serial.raw", "lidar.raw"],
-              ["lidar.raw", "serial.raw"]]
+              ["lidar.raw", "serial.raw"],
+              ["timer.tick", "lidar.tick"]]
   }
 }

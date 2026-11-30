@@ -81,3 +81,16 @@ should use the ``transport`` shutdown group so controllers can send final comman
 The `AsyncEcho example <https://github.com/robotika/osgar/tree/master/examples/asyncecho>`_
 demonstrates a TCP server and an async application communicating over the bus.
 
+RPLidar
+-------
+
+Set ``"shutdown_after": ["lidar"]`` on the serial module so it can write the
+LiDAR's final STOP and motor PWM commands. Use the configured LiDAR module
+name in the list.
+
+Link a timer's ``tick`` output to the LiDAR's ``tick`` input to enable startup
+retries. If there is no scan descriptor or completed scan after the SCAN
+command, the driver retries SCAN at five-second intervals up to twice.
+Recorded ticks drive the same retries during replay. See
+``config/test-rplidar.json`` for the wiring.
+
