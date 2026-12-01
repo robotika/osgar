@@ -195,7 +195,7 @@ Inside coroutines, use async I/O and `await self.sleep_async(seconds)` rather th
 
 During a live run, `request_stop()` queues a shutdown sentinel without cancelling `main()`. The bus loop drains earlier messages, then returns so context managers and awaited `finally` blocks can release resources. Custom `main()` implementations must finish when `listen_loop()` returns and arrange for their background tasks to finish. The base class cancels remaining tasks and closes the event loop after `main()` completes. If graceful shutdown exceeds its deadline, the recorder cancels blocked async work; allow that cancellation to propagate. See [Graceful Shutdown](shutdown.md) for lifecycle messages, transport ordering, and timeouts.
 
-See the runnable [AsyncEcho example](../examples/asyncecho/README.md) for a TCP server and an application connected through the bus. Replay considerations are described in [Replay and Visualization](#11-replay-and-visualization-osgarreplay).
+See the runnable [AsyncEcho example](https://github.com/robotika/osgar/tree/master/examples/asyncecho) for a TCP server and an application connected through the bus. Replay considerations are described in [Replay and Visualization](#11-replay-and-visualization-osgarreplay).
 
 ## 7. Module Linking and I/O Names
 

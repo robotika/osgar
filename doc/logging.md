@@ -1,8 +1,6 @@
-Logging
-=======
+# Logging
 
-Motivation
-----------
+## Motivation
 
 Logging is something very basic, used almost in all everyday programs.  The
 term ,,logging'' is probably rather associated with textual logging of events
@@ -14,6 +12,7 @@ appropriate outputs.  Outputs are also logged (commands for the motors and
 other effectors) and they are later used for verification purposes.
 
 The typical OSGAR test scenario looks like this:
+
 - test program is deployed on the robot
 - robot performs the task
 - logged data are moved to PC (with user friendly environment)
@@ -30,7 +29,7 @@ have to use fixed seed for random generator.  Multi-threaded systems have to
 provide some way of deterministic scheduling.  The program should not contain
 any Sleep() calls or dependencies on current system data/time.
 
-.. \footnote{If date/time is required the return value has to be also separately logged}
+If date/time is required the return value has to be also separately logged.
 
 Such limitations will probably many people consider cumbersome, but the benefit
 is priceless.  We find it now very hard to work on any system not fulfilling
@@ -44,4 +43,3 @@ BlackBox used in airplanes, when you try to investigate the cause of the
 crash.  This does not have to be that fatal in robotics, but the same way how
 to increase the safety of flights via revision of BlackBoxes the same way you
 can systematically increase the reliability of your robotic system.
-
