@@ -97,3 +97,28 @@ repository root:
 
 The logger timestamps each chunk of raw MIDI bytes on ``midi.midi_data``.
 Playback starts at the first recorded chunk and keeps the gaps between chunks.
+
+Record Logitech Heavy Equipment Bundle controls on Linux
+--------------------------------------------------------
+
+The :download:`sample configuration <../../config/test-logitech-heavy-equipment.json>`
+finds the wheel and pedals (USB ID ``0738:2217``) and the side panel
+(``0738:2218``) by USB ID. Linux may list them as Mad Catz Saitek devices.
+The driver needs read access to both ``/dev/input/js*`` devices. To select a
+specific joystick, set ``device`` in the module's ``init`` configuration to its
+joystick device path.
+
+From the repository root, start a recording and move the controls. Stop the
+recording with Ctrl+C, then inspect the events.
+
+.. code-block:: sh
+
+   python -m osgar.record config/test-logitech-heavy-equipment.json --log controls.log
+   python -m osgar.logger controls.log --stream-format name --stream wheel.axis wheel.button side_panel.axis side_panel.button
+
+Each event is ``[index, value, initial]``, with a zero-based control index and
+the value reported by Linux. Axis values are signed integers in the range
+−32767 to 32767, and buttons report 1 for pressed and 0 for released.
+``initial`` is true for initial state events. Move one physical control at a
+time to identify its index, direction and resting value. The sample
+configuration records input for inspection and replay.
