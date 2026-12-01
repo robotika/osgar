@@ -121,6 +121,10 @@
               <ul class="nav flex-column">
               </ul>
             </li>
+            <li class="nav-item" data-bs-level="2"><a href="#record-logitech-heavy-equipment-bundle-controls-on-linux" class="nav-link">Record Logitech Heavy Equipment Bundle controls on Linux</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
               </ul>
             </li>
         </ul>
@@ -201,7 +205,25 @@ repository root:</p>
 python -m osgar.drivers.midi piano.log
 </code></pre>
 <p>The logger timestamps each chunk of raw MIDI bytes on <code>midi.midi_data</code>.
-Playback starts at the first recorded chunk and keeps the gaps between chunks.</p></div>
+Playback starts at the first recorded chunk and keeps the gaps between chunks.</p>
+<h2 id="record-logitech-heavy-equipment-bundle-controls-on-linux">Record Logitech Heavy Equipment Bundle controls on Linux</h2>
+<p>The <a href="https://raw.githubusercontent.com/robotika/osgar/8c51f6fa2734058b52180fa302339d8f5117473c/config/test-logitech-heavy-equipment.json">sample configuration</a>
+finds the wheel and pedals (USB ID <code>0738:2217</code>) and the side panel
+(<code>0738:2218</code>) by USB ID. Linux may list them as Mad Catz Saitek devices.
+The driver needs read access to both <code>/dev/input/js*</code> devices. To select a
+specific joystick, set <code>device</code> in the module's <code>init</code> configuration to its
+joystick device path.</p>
+<p>From the repository root, start a recording and move the controls. Stop the
+recording with Ctrl+C, then inspect the events.</p>
+<pre><code class="language-sh">python -m osgar.record config/test-logitech-heavy-equipment.json --log controls.log
+python -m osgar.logger controls.log --stream-format name --stream wheel.axis wheel.button side_panel.axis side_panel.button
+</code></pre>
+<p>Each event is <code>[index, value, initial]</code>, with a zero-based control index and
+the value reported by Linux. Axis values are signed integers in the range
+−32767 to 32767, and buttons report 1 for pressed and 0 for released.
+<code>initial</code> is true for initial state events. Move one physical control at a
+time to identify its index, direction and resting value. The sample
+configuration records input for inspection and replay.</p></div>
             </div>
         </div>
 
