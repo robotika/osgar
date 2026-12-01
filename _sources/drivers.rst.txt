@@ -31,7 +31,7 @@ A driver that connects to an external server in its startup code still needs
 that server, or an explicit mock or replay implementation.
 
 Drivers using async libraries
-----------------------------
+-----------------------------
 
 Inherit from ``osgar.asyncnode.AsyncNode`` when using a device library with an
 ``asyncio`` API. Each instance runs an event loop in its own node thread.
@@ -78,7 +78,7 @@ The `AsyncEcho example <https://github.com/robotika/osgar/tree/master/examples/a
 demonstrates a TCP server and an async application communicating over the bus.
 
 Record and play MIDI on Linux
-----------------------------
+-----------------------------
 
 The :download:`sample configuration <../../config/test-midi.json>` uses the
 Yamaha UX16. For another adapter, set ``card`` in the configuration to the ALSA
