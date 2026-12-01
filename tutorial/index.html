@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        <link rel="canonical" href="https://robotika.github.io/osgar/tutorial/">
+        <link rel="shortcut icon" href="../img/favicon.ico">
+        <title>Tutorial - OSGAR Documentation</title>
+        <link href="../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../css/brands.min.css" rel="stylesheet">
+        <link href="../css/solid.min.css" rel="stylesheet">
+        <link href="../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="..">OSGAR Documentation</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href=".." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="./" class="nav-link active" aria-current="page">Tutorial</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../deep_dive/" class="nav-link">Developer deep dive</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../logging/" class="nav-link">Logging</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../drivers/" class="nav-link">Drivers</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../msgtypes/" class="nav-link">Message types</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../can/" class="nav-link">CAN bus bridge</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../rosproxy/" class="nav-link">ROS proxy</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../eduro/" class="nav-link">Robot Eduro</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../glossary/" class="nav-link">Glossary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href=".." class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../deep_dive/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="https://github.com/robotika/osgar/edit/master/doc/tutorial.md" class="nav-link"><i class="fa-brands fa-github"></i> Edit on GitHub</a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#myrobot-tutorial" class="nav-link">MyRobot Tutorial</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#the-robot-driver-myrobotpy" class="nav-link">The Robot Driver - myrobot.py</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#the-application-myapppy" class="nav-link">The Application - myapp.py</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#the-configuration-myrobotjson" class="nav-link">The Configuration - myrobot.json</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#running-the-example" class="nav-link">Running the Example</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="myrobot-tutorial">MyRobot Tutorial</h1>
+<p>This tutorial explains how to create a simple simulated robot and a control
+application using OSGAR. We will use the <code>myrobot</code> example as a reference.</p>
+<p>The <code>myrobot</code> example consists of three main files:</p>
+<ul>
+<li><code>myrobot.py</code>: The robot driver, which simulates the robot's behavior.</li>
+<li><code>myapp.py</code>: The application, which controls the robot.</li>
+<li><code>myrobot.json</code>: The configuration file, which connects the robot and the
+  application.</li>
+</ul>
+<h2 id="the-robot-driver-myrobotpy">The Robot Driver - <code>myrobot.py</code></h2>
+<p>The <code>myrobot.py</code> file defines a simple simulated robot with differential
+drive. It receives speed commands and simulates the robot's movement,
+publishing its new pose (position and orientation).</p>
+<p>The driver inherits from <code>osgar.node.Node</code> and implements <code>on_desired_speed</code>
+and <code>on_tick</code> methods to handle incoming messages. The <code>update()</code> method
+is provided by the base class and automatically dispatches messages to the
+corresponding <code>on_&lt;channel&gt;</code> handlers.</p>
+<p>Here is the code for <code>myrobot.py</code>:</p>
+<pre><code class="language-python">&quot;&quot;&quot;
+  Example of robot diver outside OSGAR package
+    - simulation of differential robot
+&quot;&quot;&quot;
+import math
+
+from osgar.node import Node
+
+
+class MyRobot(Node):
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        bus.register('pose2d', 'emergency_stop')
+        self.pose = (0, 0, 0)
+        self.speed, self.angular_speed = 0, 0
+        self.desired_speed, self.desired_angular_speed = 0, 0
+        self.last_update = None
+
+    def send_pose(self):
+        x, y, heading = self.pose
+        self.publish('pose2d', [round(x*1000), round(y*1000),
+                                round(math.degrees(heading)*100)])
+
+    def update_pose(self):
+        if self.last_update is not None:
+            t = (self.time - self.last_update).total_seconds()
+            self.speed = self.desired_speed  # TODO motion model
+            self.angular_speed = self.desired_angular_speed
+
+            x, y, heading = self.pose
+            x += math.cos(heading) * self.speed * t
+            y += math.sin(heading) * self.speed * t
+            heading += self.angular_speed * t
+            self.pose = (x, y, heading)
+        self.last_update = self.time
+
+    def on_desired_speed(self, data):
+        self.update_pose()
+        self.desired_speed, self.desired_angular_speed = data[0]/1000.0, math.radians(data[1]/100.0)
+        self.send_pose()
+
+    def on_tick(self, data):
+        self.update_pose()
+        self.send_pose()
+
+# vim: expandtab sw=4 ts=4
+</code></pre>
+<h2 id="the-application-myapppy">The Application - <code>myapp.py</code></h2>
+<p>The <code>myapp.py</code> file defines an application that controls the robot. It sends
+speed commands to make the robot move in a figure eight.</p>
+<p>Here is the code for <code>myapp.py</code>:</p>
+<pre><code class="language-python">&quot;&quot;&quot;
+  Example of a simple application controling robot to move in figure 8
+&quot;&quot;&quot;
+import math
+from datetime import timedelta
+
+from osgar.node import Node
+from osgar.bus import BusShutdownException
+
+
+def distance(pose1, pose2):
+    return math.hypot(pose1[0] - pose2[0], pose1[1] - pose2[1])
+
+
+class MyApp(Node):
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        bus.register('desired_speed')
+        self.max_speed = config.get('max_speed', 0.1)
+        self.max_angular_speed = math.radians(50)  # TODO config
+        self.last_position = (0, 0, 0)
+        self.is_moving = False
+        self.pose2d = None  # TODO should be defined by super().__init__()
+
+    # TODO refactor to common &quot;serializer&quot;
+    def send_speed_cmd(self, speed, angular_speed):
+        return self.publish('desired_speed', [round(speed*1000), round(math.degrees(angular_speed)*100)])
+
+    # TODO refactor to common driver (used from sick2018 example)
+    def go_straight(self, how_far):
+        print(self.time, &quot;go_straight %.1f&quot; % how_far, self.last_position)
+        start_pose = self.last_position
+        if how_far &gt;= 0:
+            self.send_speed_cmd(self.max_speed, 0.0)
+        else:
+            self.send_speed_cmd(-self.max_speed, 0.0)
+        while distance(start_pose, self.last_position) &lt; abs(how_far):
+            self.update()
+        self.send_speed_cmd(0.0, 0.0)
+
+    def turn(self, angle, with_stop=True):
+        print(self.time, &quot;turn %.1f&quot; % math.degrees(angle))
+        start_pose = self.last_position
+        if angle &gt;= 0:
+            self.send_speed_cmd(0.0, self.max_angular_speed)
+        else:
+            self.send_speed_cmd(0.0, -self.max_angular_speed)
+        while abs(start_pose[2] - self.last_position[2]) &lt; abs(angle):
+            self.update()
+        if with_stop:
+            self.send_speed_cmd(0.0, 0.0)
+            start_time = self.time
+            while self.time - start_time &lt; timedelta(seconds=2):
+                self.update()
+                if not self.is_moving:
+                    break
+            print(self.time, 'stop at', self.time - start_time)
+
+    def on_pose2d(self, data):
+        prev = self.pose2d
+        self.pose2d = data
+        x_mm, y_mm, heading_mdeg = self.pose2d
+        self.last_position = (x_mm/1000.0, y_mm/1000.0,
+                              math.radians(heading_mdeg/100.0))
+        self.is_moving = (prev != self.pose2d)
+
+    def run(self):
+        try:
+            print(&quot;MyApp example - figure 8!&quot;)
+            step_size = 0.5  # meters
+            deg90 = math.radians(90)
+
+            for i in range(4):
+                self.go_straight(step_size)
+                self.turn(deg90)
+
+            for i in range(4):
+                self.go_straight(step_size)
+                self.turn(-deg90)
+
+            print(&quot;END&quot;)
+        except BusShutdownException:
+            pass
+
+
+if __name__ == &quot;__main__&quot;:
+    from osgar.launcher import launch
+
+    launch(app=MyApp, description='Navigate figure eight', prefix='myapp-')
+
+# vim: expandtab sw=4 ts=4
+</code></pre>
+<h2 id="the-configuration-myrobotjson">The Configuration - <code>myrobot.json</code></h2>
+<p>The <code>myrobot.json</code> file defines the modules (the robot and the application)
+and the connections between them. We use the built-in <code>timer</code> driver.</p>
+<p>Here is the content of <code>myrobot.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;version&quot;: 2,
+  &quot;robot&quot;: {
+    &quot;modules&quot;: {
+      &quot;app&quot;: {
+          &quot;driver&quot;: &quot;myapp:MyApp&quot;,
+          &quot;in&quot;: [&quot;emergency_stop&quot;, &quot;pose2d&quot;],
+          &quot;out&quot;: [&quot;desired_speed&quot;],
+          &quot;init&quot;: {
+            &quot;max_speed&quot;: 0.5
+          }
+      },
+      &quot;myrobot&quot;: {
+          &quot;driver&quot;: &quot;myrobot:MyRobot&quot;,
+          &quot;in&quot;: [&quot;desired_speed&quot;, &quot;tick&quot;],
+          &quot;out&quot;: [&quot;emergency_stop&quot;, &quot;pose2d&quot;],
+          &quot;init&quot;: {}
+      },
+      &quot;timer&quot;: {
+          &quot;driver&quot;: &quot;timer&quot;,
+          &quot;in&quot;: [],
+          &quot;out&quot;: [&quot;tick&quot;],
+          &quot;init&quot;: {
+            &quot;sleep&quot;: 0.1
+          }
+      }
+    },
+    &quot;links&quot;: [[&quot;app.desired_speed&quot;, &quot;myrobot.desired_speed&quot;],
+              [&quot;myrobot.emergency_stop&quot;, &quot;app.emergency_stop&quot;],
+              [&quot;myrobot.pose2d&quot;, &quot;app.pose2d&quot;],
+              [&quot;timer.tick&quot;, &quot;myrobot.tick&quot;]]
+  }
+}
+</code></pre>
+<h3 id="config-driven-channel-overrides">Config-Driven Channel Overrides</h3>
+<p>By default, the list of output channel names in the <code>"out"</code> parameter under a module's configuration represents the I/O interface. However, OSGAR also supports functional suffix modifiers within <code>"out"</code> to dynamically override channel behavior without modifying the driver code:</p>
+<ul>
+<li><strong>Gzip Compression (<code>:gz</code>)</strong>: Compresses the output data stream to reduce log size on disk. Useful for high-volume streams like camera depth frames (e.g., <code>"depth:gz"</code>).</li>
+<li><strong>Silence/Drop Output (<code>:null</code>)</strong>: Silences the output channel entirely. Data published on this channel is discarded and is not written to the log (e.g., <code>"status:null"</code>).</li>
+<li><strong>Cancel Default Suffixes (<code>:</code>)</strong>: An empty colon suffix cancels any hardcoded default modifier in the driver code, reverting the channel to standard, uncompressed logging (e.g., <code>"depth:"</code> to disable a default <code>:gz</code> modifier).</li>
+</ul>
+<p>If an output channel is specified as a plain name without a colon (e.g., <code>"depth"</code>), any default hardcoded driver modifier (such as <code>"depth:gz"</code>) is preserved.</p>
+<h2 id="running-the-example">Running the Example</h2>
+<p>To run the example, you need to execute the <code>osgar.record</code> module with the
+<code>myrobot.json</code> configuration file. You also need to add the current directory
+and the <code>examples/myrobot</code> directory to your <code>PYTHONPATH</code> so that OSGAR
+can find the modules.</p>
+<pre><code class="language-bash">PYTHONPATH=.:examples/myrobot python3 -m osgar.record examples/myrobot/myrobot.json --duration 10
+</code></pre>
+<p>This will create a log file with the recorded data from the simulation.</p></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../js/base.js"></script>
+        <script src="../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>

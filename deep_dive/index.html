@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        <link rel="canonical" href="https://robotika.github.io/osgar/deep_dive/">
+        <link rel="shortcut icon" href="../img/favicon.ico">
+        <title>Developer deep dive - OSGAR Documentation</title>
+        <link href="../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../css/brands.min.css" rel="stylesheet">
+        <link href="../css/solid.min.css" rel="stylesheet">
+        <link href="../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="..">OSGAR Documentation</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href=".." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../tutorial/" class="nav-link">Tutorial</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="./" class="nav-link active" aria-current="page">Developer deep dive</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../logging/" class="nav-link">Logging</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../drivers/" class="nav-link">Drivers</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../msgtypes/" class="nav-link">Message types</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../can/" class="nav-link">CAN bus bridge</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../rosproxy/" class="nav-link">ROS proxy</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../eduro/" class="nav-link">Robot Eduro</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../glossary/" class="nav-link">Glossary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../tutorial/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../logging/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="https://github.com/robotika/osgar/edit/master/doc/deep_dive.md" class="nav-link"><i class="fa-brands fa-github"></i> Edit on GitHub</a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#deep-dive-for-osgar-developers" class="nav-link">Deep Dive for OSGAR Developers</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#architecture-overview" class="nav-link">Architecture Overview</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#1-system-starting-modules-osgarrecord" class="nav-link">1. System Starting Modules (osgar.record)</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#2-module-parameters-in-config-json" class="nav-link">2. Module Parameters in Config JSON</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#3-python-threads-and-communication" class="nav-link">3. Python Threads and Communication</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#4-time-handling-in-osgar" class="nav-link">4. Time Handling in OSGAR</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#5-serialization-with-msgpack" class="nav-link">5. Serialization with Msgpack</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#6-external-io-nodes-hardware-interfacing" class="nav-link">6. External I/O Nodes (Hardware Interfacing)</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#7-module-linking-and-io-names" class="nav-link">7. Module Linking and I/O Names</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#8-storage-in-the-logfile" class="nav-link">8. Storage in the Logfile</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#9-input-queue-implementation" class="nav-link">9. Input Queue Implementation</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#10-reading-osgar-logfiles" class="nav-link">10. Reading OSGAR Logfiles</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#11-replay-and-visualization-osgarreplay" class="nav-link">11. Replay and Visualization (osgar.replay)</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="deep-dive-for-osgar-developers">Deep Dive for OSGAR Developers</h1>
+<p>This document explains the internal workings of the OSGAR system, specifically focusing on how modules are initialized, how they communicate, and how data is recorded.</p>
+<h2 id="architecture-overview">Architecture Overview</h2>
+<p>OSGAR uses a log-centric, hub-and-spoke architecture where all communication passes through a central Bus and is immediately recorded.</p>
+<pre><code class="language-mermaid">graph TD
+    subgraph &quot;OSGAR Runtime&quot;
+        BUS(Central Bus / LogWriter)
+        IO[I/O Driver&lt;br/&gt;e.g. LogSerial]
+        PROC[Processing Module&lt;br/&gt;e.g. GPS]
+        APP[Application Logic]
+    end
+
+    HW((Hardware)) &lt;--&gt;|Raw Bytes| IO
+    IO --&gt;|publish 'raw'| BUS
+    BUS -.-&gt;|listen 'raw'| PROC
+    PROC --&gt;|publish 'position'| BUS
+    BUS -.-&gt;|listen 'position'| APP
+    APP --&gt;|publish 'desired_speed'| BUS
+    BUS -.-&gt;|listen| IO
+
+    BUS ===&gt; LOG[(.log file)]
+
+    classDef module fill:#f9f,stroke:#333,stroke-width:1px;
+    class IO,PROC,APP module;
+    style BUS fill:#bbf,stroke:#333,stroke-width:2px;
+    style LOG fill:#fff,stroke:#333,stroke-dasharray: 5 5;
+</code></pre>
+<p>This architecture ensures that the state of the entire system is captured in the log file, enabling perfect replay and deterministic simulation.</p>
+<h2 id="1-system-starting-modules-osgarrecord">1. System Starting Modules (<code>osgar.record</code>)</h2>
+<p>The entry point for recording data in OSGAR is <code>osgar.record</code>. When you run <code>python -m osgar.record config.json</code>, the following sequence occurs:</p>
+<ol>
+<li><strong>Configuration Loading</strong>: The system loads the JSON configuration file using <code>osgar.lib.config.config_load</code>. This merges any included configurations and handles parameter overrides.</li>
+<li><strong>LogWriter Initialization</strong>: A <code>LogWriter</code> is created to handle the output log file. The entire configuration is serialized and written as the first record (stream 0) in the log.</li>
+<li><strong>Recorder Creation</strong>: The <code>Recorder</code> class is instantiated with the configuration and the logger.</li>
+<li><strong>Bus and Handlers</strong>: The <code>Recorder</code> creates a central <code>Bus</code> object. For each module defined in the configuration, a <code>_BusHandler</code> is created. This handler is the module's interface to the rest of the system.</li>
+<li><strong>Module Instantiation</strong>: For each module, the driver class is located (using <code>get_class_by_name</code>) and instantiated. The module is passed its specific <code>init</code> configuration and its dedicated <code>bus</code> handle.</li>
+<li><strong>Connecting Modules</strong>: After all modules are created, the <code>Bus.connect</code> method is called for each link in the configuration to establish communication paths.</li>
+<li><strong>Starting Threads</strong>: Finally, <code>module.start()</code> is called for each module, which, for <code>Node</code>-based modules, starts a new Python thread.</li>
+</ol>
+<h2 id="2-module-parameters-in-config-json">2. Module Parameters in Config JSON</h2>
+<p>The configuration file defines the structure of the OSGAR application. Each module entry typically contains:</p>
+<ul>
+<li><code>driver</code>: The Python class name or alias (e.g., <code>osgar.drivers.gps:GPS</code>).</li>
+<li><code>init</code>: A dictionary of parameters passed to the module's <code>__init__</code> method.</li>
+<li><code>in</code>: (Optional) List of input channel names (primarily used for documentation and by visualizers).</li>
+<li><code>out</code>: (Optional) List of output channel names, which also supports <strong>functional channel overrides</strong> (see below).</li>
+</ul>
+<h3 id="config-driven-channel-overrides">Config-Driven Channel Overrides</h3>
+<p>While <code>in</code> and plain names in <code>out</code> are used primarily for documentation and visualization mapping, the <code>"out"</code> configuration list also supports functional suffix modifiers to dynamically override how channels log or handle data. These modifiers apply to both standard single-process runs (via <code>_BusHandler</code>) and multi-process runs (via <code>_Router</code> under ZMQ).</p>
+<p>Supported channel modifiers:
+-   <code>:gz</code> (Gzip Compression): Compresses the output data stream to save log space (e.g., <code>"depth:gz"</code>).
+-   <code>:null</code> (Silence Output): Silences the output channel entirely. Data published on this stream is discarded and never written to the log (e.g., <code>"status:null"</code>).
+-   <code>:</code> (Cancel Modifiers): An empty colon suffix cancels any hardcoded default modifier implemented inside the driver's Python code, reverting the channel to standard, uncompressed output (e.g., <code>"depth:"</code> overrides and disables a default <code>"depth:gz"</code> modifier).</p>
+<p>If an output channel is specified in the <code>"out"</code> configuration list without a colon suffix (e.g., <code>"depth"</code>), any hardcoded driver default modifier is preserved.</p>
+<p><strong>Note on <code>in</code> and <code>links</code></strong>: The actual communication paths and connections between modules are defined in the <code>links</code> section.</p>
+<p>Example:</p>
+<pre><code class="language-json">&quot;modules&quot;: {
+  &quot;serial&quot;: {
+    &quot;driver&quot;: &quot;osgar.drivers.logserial:LogSerial&quot;,
+    &quot;init&quot;: { &quot;port&quot;: &quot;/dev/ttyUSB0&quot;, &quot;speed&quot;: 4800 }
+  },
+  &quot;gps&quot;: {
+    &quot;driver&quot;: &quot;osgar.drivers.gps:GPS&quot;,
+    &quot;init&quot;: {}
+  },
+  &quot;app&quot;: {
+    &quot;driver&quot;: &quot;application&quot;,
+    &quot;init&quot;: {}
+  }
+},
+&quot;links&quot;: [
+  [&quot;serial.raw&quot;, &quot;gps.raw&quot;],
+  [&quot;gps.position&quot;, &quot;app.position&quot;]
+]
+</code></pre>
+<p>In this setup, the <code>serial</code> module handles physical I/O, the <code>gps</code> module parses the raw stream, and the <code>app</code> module (using the special <code>"application"</code> driver placeholder) receives the high-level coordinates.</p>
+<h2 id="3-python-threads-and-communication">3. Python Threads and Communication</h2>
+<p>OSGAR's standard implementation uses Python's <code>threading.Thread</code>. Each module runs in its own thread, allowing for concurrent execution.</p>
+<ul>
+<li><strong>Standard Version</strong>: Modules inherit from <code>osgar.node.Node</code>, which is a <code>threading.Thread</code>. They spend most of their time in a <code>listen()</code> loop, waiting for data on their input queue.</li>
+<li><strong>Async Libraries</strong>: Modules can inherit from <code>osgar.asyncnode.AsyncNode</code> to use libraries with an <code>asyncio</code> API, such as an OPC UA client. Each node still runs in its own thread, with its own event loop. See <a href="#asyncnode-and-async-io">AsyncNode and async I/O</a>.</li>
+<li><strong>ZMQ Option</strong>: While threads are the default, OSGAR also supports an alternative architecture using processes and communication via a <strong>ZMQ router</strong> (<code>osgar/zmqrouter.py</code>). This is useful for multi-language support or better process isolation, but the core principles of the bus remain the same.</li>
+</ul>
+<h3 id="mandatory-stream-registration">Mandatory Stream Registration</h3>
+<p>Every module MUST register its output channels in its <code>__init__</code> method using <code>self.bus.register()</code>.</p>
+<pre><code class="language-python">def __init__(self, config, bus):
+    super().__init__(config, bus)
+    bus.register('raw', 'status')
+</code></pre>
+<p>Failure to register a stream will result in an error when attempting to <code>publish()</code> to it, as the <code>LogWriter</code> needs to assign a unique stream ID for the log file at startup.</p>
+<h2 id="4-time-handling-in-osgar">4. Time Handling in OSGAR</h2>
+<p>A critical rule in OSGAR is: <strong>Never use system time (<code>time.time()</code>, <code>datetime.now()</code>) inside a module.</strong></p>
+<h3 id="why-not-system-time">Why Not System Time?</h3>
+<ol>
+<li><strong>Replayability</strong>: OSGAR is designed so that a log file can be replayed exactly as it happened. If a module uses system time, the replay will use the "current" time during replay, breaking deterministic behavior.</li>
+<li><strong>Simulation</strong>: When running in a simulator, time might run faster or slower than real-time. Modules must stay synchronized with the simulator's clock.</li>
+</ol>
+<h3 id="using-the-bus-time">Using the Bus Time</h3>
+<p>Modules receive a timestamp with every message they <code>listen()</code> to. This timestamp should be stored in <code>self.time</code> and used for all time-based logic (e.g., timeouts, integration).</p>
+<pre><code class="language-python">def update(self):
+    timestamp, channel, data = self.bus.listen()
+    self.time = timestamp  # Update internal clock
+</code></pre>
+<h3 id="simulation-and-replay-mode">Simulation and Replay Mode</h3>
+<p>The "no system time" rule is what makes OSGAR powerful for both simulation and debugging:
+-   <strong>In Replay</strong>: <code>LogReader</code> reads the original timestamps from the log file. When a module calls <code>listen()</code>, it receives the exact same <code>timedelta</code> that was recorded during the real run. The module "thinks" it is running in real-time, even if the replay is running much faster.
+-   <strong>In Simulation</strong>: A simulator driver can publish its own time (e.g., via a <code>sim_time_sec</code> channel). Other modules then synchronize their internal state to this published simulation time rather than the wall clock. This allows the simulation to run at any speed (or even pause) without affecting the robot's control logic.</p>
+<h3 id="estimating-delay">Estimating Delay</h3>
+<p>There are two ways to monitor delay in OSGAR:
+1.  <strong>Module Processing Delay</strong>: The <code>publish(channel, data)</code> function returns the timestamp assigned to the message by the logger. By comparing this returned timestamp with <code>self.time</code> (the timestamp of the triggering input message), a module can measure its own internal processing time.
+    <code>python
+    def on_scan(self, data):
+        # ... heavy computation ...
+        publish_time = self.publish('processed_data', result)
+        delay = publish_time - self.time</code>
+2.  <strong>Bus Queue Delay</strong>: The <code>_BusHandler</code> internally tracks <code>max_delay</code>, which is the difference between the timestamp of data being published and the timestamp of the last data received by that module's <code>listen()</code> loop. A large delay here indicates that the module's input queue is backing up because it cannot process incoming messages fast enough.</p>
+<h2 id="5-serialization-with-msgpack">5. Serialization with Msgpack</h2>
+<p>OSGAR uses <code>msgpack</code> for efficient binary serialization of messages.</p>
+<ul>
+<li><strong>Msgpack Extension</strong>: OSGAR extends msgpack to support <code>numpy</code> arrays and transparent <code>zlib</code> compression for large data packets (like camera frames or lidar scans).</li>
+<li><strong>Lists vs. Tuples</strong>: In Python, <code>list</code> and <code>tuple</code> are distinct types. However, <code>msgpack</code> serializes both into the same "array" structure. To avoid ambiguity and ensure consistency during replay, the convention in OSGAR is to <strong>always use lists</strong> for message payloads.</li>
+</ul>
+<h2 id="6-external-io-nodes-hardware-interfacing">6. External I/O Nodes (Hardware Interfacing)</h2>
+<p>Nodes that interact with the real world (via Serial, Ethernet, CAN, etc.) are special because they often need to bridge the synchronous world of OSGAR with the asynchronous nature of hardware I/O.</p>
+<h3 id="the-two-thread-pattern">The Two-Thread Pattern</h3>
+<p>While standard <code>Node</code>s have one thread for the <code>listen()</code>/<code>update()</code> loop, complex I/O drivers like <code>LogSerial</code> or <code>LogSocket</code> often use <strong>two threads</strong>:</p>
+<ol>
+<li><strong>Input Thread</strong>: Constantly reads from the hardware (e.g., <code>com.read()</code>) and publishes <code>raw</code> data to the OSGAR bus as soon as it arrives.</li>
+<li><strong>Output Thread</strong>: Listens to the OSGAR bus for outgoing commands and writes them to the hardware (e.g., <code>com.write()</code>).</li>
+</ol>
+<p>This separation ensures that receiving data from a sensor is not blocked by waiting for a command to be published, and vice-versa.</p>
+<h3 id="asyncnode-and-async-io">AsyncNode and async I/O</h3>
+<p>Use <code>osgar.asyncnode.AsyncNode</code> when a device library provides coroutines for connecting, reading, or writing. For example, an OPC UA client can keep its connection open while bus handlers await writes to PLC variables. Ordinary synchronous processing can continue to use <code>Node</code>.</p>
+<p><code>AsyncNode.run()</code> creates an event loop in the node's thread and executes <code>main()</code>. The default <code>main()</code> awaits <code>listen_loop()</code>, which receives bus messages through <code>listen_async()</code> and dispatches them with <code>update_async()</code>. The blocking bus read runs in an executor worker so it does not block the event loop.</p>
+<p>Handlers may be <code>async def on_&lt;channel&gt;(self, data)</code> or ordinary synchronous methods. Before dispatch, <code>self.time</code> is set to the input message's bus timestamp. The listen loop awaits each async handler before receiving the next message, preserving sequential processing. An <code>await</code> lets other event-loop tasks run; it does not make bus handlers run concurrently. A slow network operation can therefore cause bus messages to queue up.</p>
+<p>Override <code>main()</code> to establish a connection before processing messages. Keep connection setup and use on the same event loop, and use an async context manager or <code>try</code>/<code>finally</code> for cleanup. For example, with the optional <code>asyncua</code> library:</p>
+<pre><code class="language-python">from asyncua import Client
+from osgar.asyncnode import AsyncNode
+
+
+class PLCWriter(AsyncNode):
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        bus.register('written')
+        self.server_url = config['server_url']
+        self.node_id = config['node_id']
+
+    async def main(self):
+        async with Client(url=self.server_url) as client:
+            self.target = client.get_node(self.node_id)
+            await self.listen_loop()
+
+    async def on_value(self, data):
+        await self.target.write_value(data)
+        self.publish('written', data)
+</code></pre>
+<p>Output registration, channel names, and JSON links work as for <code>Node</code>. <code>publish()</code> remains synchronous and is called without <code>await</code>. No special configuration flag enables async execution; choosing an <code>AsyncNode</code> subclass is sufficient.</p>
+<p>Inside coroutines, use async I/O and <code>await self.sleep_async(seconds)</code> rather than blocking calls such as <code>self.listen()</code>, <code>self.sleep()</code>, or <code>time.sleep()</code>. <code>sleep_async()</code> uses <code>asyncio.sleep()</code>, so it waits for elapsed real time; it does not advance or wait on the recorded bus time in <code>self.time</code>. Use bus timestamps for application logic that must follow recorded time.</p>
+<p>During a live run, <code>request_stop()</code> shuts down the bus handle and requests cancellation of <code>main()</code>. Allow cancellation to propagate through handlers so context managers and <code>finally</code> blocks can release resources. The base class then cancels remaining tasks and closes the event loop. Subclasses that start additional tasks must also arrange for them to finish when the main operation ends.</p>
+<p>See the runnable <a href="https://github.com/robotika/osgar/tree/master/examples/asyncecho">AsyncEcho example</a> for a TCP server and an application connected through the bus. Replay considerations are described in <a href="#11-replay-and-visualization-osgarreplay">Replay and Visualization</a>.</p>
+<h2 id="7-module-linking-and-io-names">7. Module Linking and I/O Names</h2>
+<p>Links in the configuration define how data flows between modules:</p>
+<pre><code class="language-json">&quot;links&quot;: [
+  [&quot;encoders.pose2d&quot;, &quot;app.encoder_pose&quot;],
+  [&quot;lidar.pose2d&quot;, &quot;app.lidar_pose&quot;]
+]
+</code></pre>
+<p>Each link is a pair of <code>[sender.output_channel, receiver.input_channel]</code>. When a module calls <code>self.publish('channel', data)</code>, the <code>_BusHandler</code> identifies all connected receivers and puts the data into their respective input queues using the mapped input channel name.</p>
+<h3 id="disambiguation-and-handlers">Disambiguation and Handlers</h3>
+<p>A key feature of OSGAR is that <strong>output names and input names do not have to match</strong>. This is essential for disambiguation when a module receives the same type of data from multiple sources.</p>
+<p>For example, an application might receive <code>pose2d</code> from both wheel encoders and a SLAM algorithm. By mapping these to unique input names (<code>encoder_pose</code> and <code>lidar_pose</code>), the receiving <code>Node</code> can trigger different handlers:</p>
+<ul>
+<li><strong>Output</strong>: The sender uses its generic internal output name, e.g., <code>self.publish('pose2d', data)</code>.</li>
+<li><strong>Input</strong>: The receiver (e.g., <code>Node</code>-based) uses the mapped input name to trigger the correct handler:<ul>
+<li><code>on_encoder_pose(self, data)</code></li>
+<li><code>on_lidar_pose(self, data)</code></li>
+</ul>
+</li>
+</ul>
+<p>Without this mapping, the <code>app</code> module would receive both streams on the same channel and would be unable to distinguish the source of the data.</p>
+<h2 id="8-storage-in-the-logfile">8. Storage in the Logfile</h2>
+<p>Everything that passes through the bus is recorded in the logfile via <code>LogWriter</code>.</p>
+<ul>
+<li><strong>Stream Registration</strong>: Each output channel (e.g., <code>gps.position</code>) is registered as a unique "stream" with an ID.</li>
+<li><strong>Record Format</strong>: Each log entry consists of:<ul>
+<li><code>stream_id</code>: Identifying the source.</li>
+<li><code>timestamp</code>: The time the data was published.</li>
+<li><code>data</code>: Serialized (and optionally compressed) payload.</li>
+</ul>
+</li>
+<li><strong>Replayability</strong>: Because the configuration and all bus messages are logged, the exact state and behavior of the system can be reproduced by "replaying" the log.</li>
+</ul>
+<h2 id="9-input-queue-implementation">9. Input Queue Implementation</h2>
+<p>Each module's <code>_BusHandler</code> contains a <code>queue.Queue()</code> (a thread-safe FIFO queue).</p>
+<ol>
+<li><strong>Publishing</strong>: When <code>publish(channel, data)</code> is called:<ul>
+<li>The data is serialized and written to the log.</li>
+<li>The data (wrapped with its timestamp and target input channel name) is <code>put()</code> into the <code>queue</code> of every connected module.</li>
+</ul>
+</li>
+<li><strong>Listening</strong>: When a module calls <code>listen()</code> (or <code>update()</code>):<ul>
+<li>It calls <code>self.queue.get()</code>, which blocks until data is available.</li>
+<li>The module then processes the message, typically by calling a handler method (e.g., <code>on_position</code>).</li>
+</ul>
+</li>
+</ol>
+<p>This architecture ensures that modules are decoupled and that data is processed in the order it was received, with the system log serving as a perfect record of all interactions.</p>
+<h2 id="10-reading-osgar-logfiles">10. Reading OSGAR Logfiles</h2>
+<p>There are two primary ways to interact with OSGAR logfiles: programmatically using the Python API or via the command-line utility.</p>
+<h3 id="programmatic-reading-python-api">Programmatic Reading (Python API)</h3>
+<p>The most convenient way to read OSGAR logfiles is using <code>osgar.logger.LogReaderEx</code>. This class handles stream name lookup and data deserialization automatically.</p>
+<pre><code class="language-python">from osgar.logger import LogReaderEx
+
+logfile = 'myrobot-260310_123456.log'
+
+# Extract all streams
+with LogReaderEx(logfile) as log:
+    for timestamp, channel_name, data in log:
+        print(f&quot;{timestamp} | {channel_name} | {data}&quot;)
+
+# Extract only specific streams by name
+with LogReaderEx(logfile, names=['gps.position', 'encoders.pose2d']) as log:
+    for timestamp, channel_name, data in log:
+        # data is already deserialized (e.g., a list of coordinates)
+        print(f&quot;{timestamp} | {channel_name} | {data}&quot;)
+</code></pre>
+<h3 id="advanced-log-reading-logreader">Advanced Log Reading (LogReader)</h3>
+<p>For more granular control (e.g., clipping by time or following a growing log), you can use the base <code>osgar.logger.LogReader</code>. Note that it returns raw bytes and numeric stream IDs, which must be handled manually.</p>
+<pre><code class="language-python">from osgar.logger import LogReader, lookup_stream_id
+from osgar.lib.serialize import deserialize
+
+logfile = 'my_run.log'
+gps_id = lookup_stream_id(logfile, 'gps.position')
+
+# Parameters: only_stream_id, clip_start_time_sec, clip_end_time_sec, follow
+with LogReader(logfile, only_stream_id=gps_id, clip_start_time_sec=10.0) as log:
+    for timestamp, stream_id, raw_data in log:
+        data = deserialize(raw_data)
+        # Processes only GPS data starting from 10s into the log
+        pass
+</code></pre>
+<h3 id="command-line-utility-osgarlogger">Command-Line Utility (<code>osgar.logger</code>)</h3>
+<p>The <code>osgar.logger</code> module can be executed directly to inspect logfiles. It is particularly useful for extracting specific streams or generating formatted text output.</p>
+<ul>
+<li><strong>List Streams</strong>: <code>python -m osgar.logger --list-names &lt;logfile&gt;</code></li>
+<li><strong>Extract Data</strong>: <code>python -m osgar.logger --stream gps.position &lt;logfile&gt;</code></li>
+<li><strong>Formatted Output</strong>: Use the <code>--format</code> flag to create custom text representations. Available fields include <code>sec</code>, <code>timestamp</code>, <code>stream_id</code>, and <code>data</code>.</li>
+</ul>
+<pre><code class="language-bash"># Example: Print time and position in a CSV-like format
+python -m osgar.logger --stream gps.position --format &quot;{sec}, {data[0]}, {data[1]}&quot; my_run.log
+</code></pre>
+<p>This utility is invaluable for quick data verification and for exporting data to other tools (like Excel or MATLAB) for further analysis.</p>
+<h2 id="11-replay-and-visualization-osgarreplay">11. Replay and Visualization (<code>osgar.replay</code>)</h2>
+<p>The <code>osgar.replay</code> tool is used to rerun a specific module from a log file. This is useful for debugging driver logic or testing changes to processing modules without needing the physical robot.</p>
+<p>Replay replaces the module's bus with a log-backed handler; it does not replace external connections created by the module. An <code>AsyncNode</code> whose <code>main()</code> connects to an OPC UA server still needs that server, or an explicit mock or replay implementation. For offline processing, keep logic that consumes recorded bus data separate from live I/O where practical. Inheriting from <code>AsyncNode</code> alone does not make network interactions replayable.</p>
+<pre><code class="language-bash">python -m osgar.replay --module &lt;module_name&gt; &lt;logfile&gt;
+</code></pre>
+<h3 id="debug-visualization-draw">Debug Visualization (<code>--draw</code>)</h3>
+<p>Many modules support visual debugging using the <code>--draw</code> flag. This typically opens a <code>matplotlib</code> window showing internal state (e.g., sensor data, odometry, or filter status).</p>
+<p>Starting with recent versions, you can select specific graphs if a module supports multiple visualizations:</p>
+<ul>
+<li><strong>Default Draw</strong>: <code>python -m osgar.replay --module matty --draw &lt;logfile&gt;</code></li>
+<li><strong>Specific Selection</strong>: <code>python -m osgar.replay --module matty --draw enc &lt;logfile&gt;</code></li>
+<li><strong>List Options</strong>: <code>python -m osgar.replay --module matty --draw help &lt;logfile&gt;</code></li>
+</ul>
+<p>If a module supports multiple graphs, it is a convention to implement a <code>draw(selection)</code> method and document the available options in its Python docstring. The <code>osgar.replay</code> tool will automatically display this docstring when <code>--draw help</code> is used.</p></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../js/base.js"></script>
+        <script src="../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>
