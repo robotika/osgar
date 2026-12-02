@@ -50,6 +50,9 @@
                                 <a href="./" class="nav-link active" aria-current="page">Drivers</a>
                             </li>
                             <li class="nav-item">
+                                <a href="../shutdown/" class="nav-link">Graceful shutdown</a>
+                            </li>
+                            <li class="nav-item">
                                 <a href="../msgtypes/" class="nav-link">Message types</a>
                             </li>
                             <li class="nav-item">
@@ -78,7 +81,7 @@
                                 </a>
                             </li>
                             <li class="nav-item">
-                                <a rel="next" href="../msgtypes/" class="nav-link">
+                                <a rel="next" href="../shutdown/" class="nav-link">
                                     Next <i class="fa fa-arrow-right"></i>
                                 </a>
                             </li>
@@ -114,6 +117,10 @@
               </ul>
             </li>
             <li class="nav-item" data-bs-level="2"><a href="#drivers-using-async-libraries" class="nav-link">Drivers using async libraries</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#rplidar" class="nav-link">RPLidar</a>
               <ul class="nav flex-column">
               </ul>
             </li>
@@ -187,11 +194,24 @@ inside handlers. Use <code>await self.sleep_async(seconds)</code> for an elapsed
 delay, and <code>self.time</code> for the timestamp of the current bus message.</p>
 <p>Register outputs in <code>__init__</code> as usual and call <code>self.publish()</code> without
 <code>await</code>. Configuration and links use the same format as synchronous drivers.
-During a live run, <code>request_stop()</code> shuts down the bus handle and requests
-cancellation of <code>main()</code>. Use context managers or <code>finally</code> blocks for
-connection cleanup and allow cancellation to propagate.</p>
+During a live run, <code>request_stop()</code> queues a shutdown sentinel. The bus loop
+drains earlier messages and returns. Custom <code>main()</code> implementations should
+then finish connection cleanup, including awaited context managers or
+<code>finally</code> blocks, and handle their background tasks. After a shutdown
+timeout, the recorder cancels blocked async work. Allow cancellation to
+propagate so cleanup can finish. See <a href="../shutdown/">Graceful shutdown</a> for
+module ordering and deadlines.</p>
 <p>The <a href="https://github.com/robotika/osgar/tree/master/examples/asyncecho">AsyncEcho example</a>
 demonstrates a TCP server and an async application communicating over the bus.</p>
+<h2 id="rplidar">RPLidar</h2>
+<p>Set <code>"shutdown_after": ["lidar"]</code> on the serial module so it can write the
+LiDAR's final STOP and motor PWM commands. Use the configured LiDAR module
+name in the list.</p>
+<p>Link a timer's <code>tick</code> output to the LiDAR's <code>tick</code> input to enable startup
+retries. If there is no scan descriptor or completed scan after the SCAN
+command, the driver retries SCAN at five-second intervals up to twice.
+Recorded ticks drive the same retries during replay. See
+<code>config/test-rplidar.json</code> for the wiring.</p>
 <h2 id="record-and-play-midi-on-linux">Record and play MIDI on Linux</h2>
 <p>The <a href="https://raw.githubusercontent.com/robotika/osgar/master/config/test-midi.json">sample configuration</a> uses the
 Yamaha UX16. For another adapter, set <code>card</code> in the configuration to the ALSA
