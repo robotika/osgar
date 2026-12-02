@@ -20,7 +20,15 @@ from osgar.drivers.logsocket import LogSocket, LogTCPBase
 from osgar.replay import replay
 from types import SimpleNamespace
 from osgar.asyncnode import AsyncNode
-from osgar.shutdown import ShutdownTester
+
+
+class ShutdownTester(Node):
+    def on_tick(self, data):
+        if data > 3.0:
+            self.bus.request_stop()
+
+    def on_shutdown(self, data):
+        self.request_stop()
 
 
 class StopRequester(Node):
@@ -135,7 +143,7 @@ class RecorderTest(unittest.TestCase):
 
     def test_replay_stop_request_preserves_lifecycle_messages(self):
         config = {'version': 2, 'robot': {'modules': {
-            'dummy': {'driver': 'osgar.shutdown:ShutdownTester'},
+            'dummy': {'driver': 'osgar.test_record:ShutdownTester'},
         }, 'links': [['timer.tick', 'dummy.tick']]}}
         with tempfile.TemporaryDirectory() as directory:
             filename = os.path.join(directory, 'shutdown.log')
