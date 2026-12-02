@@ -112,6 +112,19 @@ promoted.
 A `lidar` cell is removed from the permanent layer when the lidar sees it as free `clear_misses` times in a
 row. Cells hidden behind another obstacle or outside the window stay. The `bumper` source is never removed.
 
+## Usage with LocalPlanner
+
+`osgar.lib.local_planner.LocalPlannerNumpy` (`LocalPlanner`) can accept a `gridmap` instead of a scan:
+
+```python
+planner.update_gridmap(gridmap, resolution, yaw)   # yaw from pose3d (osgar.lib.quaternion.heading)
+good, direction = planner.recommend(desired_dir)   # direction in the robot frame
+```
+
+Cells with the value `1` (including obstacles from bumpers) are converted to points, rotated by `-yaw` to the
+robot frame and processed the same way as points from a scan; `0` and `-1` are ignored. Only obstacles within
+`max_obstacle_distance` are considered.
+
 ## Configuration example
 
 Example of the module configuration (the other modules of the robot are omitted):

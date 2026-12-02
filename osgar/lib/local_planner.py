@@ -182,9 +182,11 @@ class LocalPlannerNumpy:
         self.angles_cos = None
         self.angles_sin = None
         self.scan = None
+        self.points = None  # obstacles (x, y) in meters, set by update_gridmap
         self.max_considered_obstacles = max_considered_obstacles
 
     def update(self, scan):
+        self.points = None
         self.scan = np.asarray(scan[::self.scan_subsample] if self.scan_subsample > 1 else scan) * 1e-3
 
         if self.angles is None or len(self.scan) != self.angles.shape[1]:
@@ -197,20 +199,42 @@ class LocalPlannerNumpy:
             self.angles_cos = np.cos(self.angles)
             self.angles_sin = np.sin(self.angles)
 
+    def update_gridmap(self, gridmap, resolution, yaw=0.0):
+        """Use a local map (osgar.proc.local_map) instead of a scan.
+        gridmap: n x n, 1 = obstacle (other values are ignored), the robot is in the cell [n//2][n//2],
+        axes are aligned with the world, resolution in meters per cell, yaw (rad) = heading of the robot in the world.
+        The obstacles are rotated to the robot frame, so recommend() works in the robot frame as usual."""
+        grid = np.asarray(gridmap)
+        half = grid.shape[0] // 2
+        i, j = np.nonzero(grid == 1)
+        wx = (i - half) * resolution
+        wy = (j - half) * resolution
+        c, s = math.cos(yaw), math.sin(yaw)
+        x = c * wx + s * wy
+        y = -s * wx + c * wy
+        near = np.hypot(x, y) <= self.max_obstacle_distance
+        self.scan = None
+        self.points = (x[near], y[near])
+
     def recommend(self, desired_dir):
-        if self.scan is None:
+        if self.points is not None:
+            x, y = self.points
+        elif self.scan is None:
             return 0.0, desired_dir
+        else:
+            x, y = self._scan_to_points()
+        return self._recommend_points(x, y, desired_dir)
+
+    def _scan_to_points(self):
         NO_MEASUREMENT = 0
         is_valid = np.logical_and(
                 self.scan != NO_MEASUREMENT,
                 self.scan <= self.max_obstacle_distance)
         valid_scan = self.scan[is_valid]
         is_valid = is_valid.reshape((1, -1))
-        acoss = self.angles_cos[is_valid]
-        asins = self.angles_sin[is_valid]
-        x = acoss * valid_scan
-        y = asins * valid_scan
+        return self.angles_cos[is_valid] * valid_scan, self.angles_sin[is_valid] * valid_scan
 
+    def _recommend_points(self, x, y, desired_dir):
         if x.shape[0] == 0:
             return 1.0, normalize_angle(desired_dir)
 
