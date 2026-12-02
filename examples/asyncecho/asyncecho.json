@@ -4,6 +4,7 @@
     "modules": {
       "echo": {
         "driver": "asyncecho",
+        "shutdown_after": ["app"],
         "in": ["raw"],
         "out": ["raw"],
         "init": {

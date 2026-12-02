@@ -16,6 +16,7 @@ nav:
   - Developer deep dive: deep_dive.md
   - Logging: logging.md
   - Drivers: drivers.md
+  - Graceful shutdown: shutdown.md
   - Message types: msgtypes.md
   - CAN bus bridge: can.md
   - ROS proxy: rosproxy.md

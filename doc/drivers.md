@@ -66,12 +66,28 @@ delay, and `self.time` for the timestamp of the current bus message.
 
 Register outputs in `__init__` as usual and call `self.publish()` without
 `await`. Configuration and links use the same format as synchronous drivers.
-During a live run, `request_stop()` shuts down the bus handle and requests
-cancellation of `main()`. Use context managers or `finally` blocks for
-connection cleanup and allow cancellation to propagate.
+During a live run, `request_stop()` queues a shutdown sentinel. The bus loop
+drains earlier messages and returns. Custom `main()` implementations should
+then finish connection cleanup, including awaited context managers or
+`finally` blocks, and handle their background tasks. After a shutdown
+timeout, the recorder cancels blocked async work. Allow cancellation to
+propagate so cleanup can finish. See [Graceful shutdown](shutdown.md) for
+module ordering and deadlines.
 
 The [AsyncEcho example](https://github.com/robotika/osgar/tree/master/examples/asyncecho)
 demonstrates a TCP server and an async application communicating over the bus.
+
+## RPLidar
+
+Set `"shutdown_after": ["lidar"]` on the serial module so it can write the
+LiDAR's final STOP and motor PWM commands. Use the configured LiDAR module
+name in the list.
+
+Link a timer's `tick` output to the LiDAR's `tick` input to enable startup
+retries. If there is no scan descriptor or completed scan after the SCAN
+command, the driver retries SCAN at five-second intervals up to twice.
+Recorded ticks drive the same retries during replay. See
+`config/test-rplidar.json` for the wiring.
 
 ## Record and play MIDI on Linux
 

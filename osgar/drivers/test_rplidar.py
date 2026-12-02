@@ -1,5 +1,10 @@
 import unittest
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock, call, patch
+from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import time
 import struct
 
 from osgar.drivers.rplidar import (
@@ -13,7 +18,11 @@ from osgar.drivers.rplidar import (
     SCAN_TYPE,
     DESCRIPTOR_LEN,
 )
-from osgar.lib.config import get_class_by_name
+from osgar.lib.config import config_load, get_class_by_name
+from osgar.lib.serialize import serialize
+from osgar.logger import LogWriter
+from osgar.record import record
+from osgar.replay import replay
 
 
 def make_scan_packet(new_scan, quality, angle_deg, dist_mm):
@@ -206,36 +215,62 @@ class RPLidarTest(unittest.TestCase):
         self.assertEqual(scan[358], 0)
         self.assertEqual(scan[359], 0)
 
-    def test_run_lifecycle_commands(self):
-        handler = MagicMock()
-        # Mock update to raise BusShutdownException to terminate run loop
-        handler.listen.side_effect = SystemExit()
-        lidar = RPLidar(config={'motor_pwm': 660}, bus=handler)
-        lidar.sleep = MagicMock()
+    def test_record_and_strict_replay_shutdown(self):
+        config_path = Path(__file__).resolve().parents[2] / 'config/test-rplidar.json'
+        config = config_load(str(config_path))
+        with TemporaryDirectory() as directory:
+            filename = str(Path(directory) / 'rplidar.log')
+            with patch('osgar.drivers.logserial.serial.Serial') as serial:
+                device = serial.return_value
 
-        from osgar.bus import BusShutdownException
-        lidar.update = MagicMock(side_effect=BusShutdownException())
+                def read(size):
+                    time.sleep(0.01)
+                    return b''
 
-        lidar.run()
+                device.read.side_effect = read
+                record(config, 'test-', log_filename=filename, duration_sec=0.2)
+                self.assertEqual(device.write.call_args_list, [
+                    call(STOP_CMD), call(create_pwm_packet(660)), call(SCAN_CMD),
+                    call(STOP_CMD), call(create_pwm_packet(0)),
+                ])
+            self.assertTrue(self.replay_log(filename).stopping)
 
-        # Check commands published in run():
-        # 1. STOP_CMD
-        # 2. PWM packet (660)
-        # 3. SCAN_CMD
-        # In finally: STOP_CMD and PWM packet (0)
-        published_raw = [call_args[0][1] for call_args in handler.publish.call_args_list if call_args[0][0] == 'raw']
-        self.assertIn(STOP_CMD, published_raw)
-        self.assertIn(create_pwm_packet(660), published_raw)
-        self.assertIn(SCAN_CMD, published_raw)
-        self.assertIn(create_pwm_packet(0), published_raw)
+    def replay_log(self, filename):
+        args = SimpleNamespace(logfile=filename, config=None, params=None, module='lidar',
+                               debug=False, ignore=None, force=False, duration=None, output=None)
+        lidar = replay(args)
+        try:
+            with self.assertRaises(SystemExit):
+                lidar.run()
+        finally:
+            lidar.bus.reader.close()
+        return lidar
 
-    def test_request_stop(self):
-        handler = MagicMock()
-        lidar = RPLidar(config={'motor_pwm': 660}, bus=handler)
-        lidar.request_stop()
-        published_raw = [call_args[0][1] for call_args in handler.publish.call_args_list if call_args[0][0] == 'raw']
-        self.assertIn(STOP_CMD, published_raw)
-        self.assertIn(create_pwm_packet(0), published_raw)
+    def test_startup_retries_replay_from_recorded_ticks(self):
+        config = {'version': 2, 'robot': {'modules': {
+            'lidar': {'driver': 'rplidar'},
+        }, 'links': [['timer.tick', 'lidar.tick'], ['serial.raw', 'lidar.raw']]}}
+        with TemporaryDirectory() as directory:
+            filename = str(Path(directory) / 'retry.log')
+            start = timedelta()
+            with LogWriter(filename=filename, note='retry', dt=start) as logger:
+                logger.write(0, str(config).encode('ascii'), dt=start)
+                raw = logger.register('lidar.raw', dt=start)
+                logger.register('lidar.scan', dt=start)
+                timer = logger.register('timer.tick', dt=start)
+                serial = logger.register('serial.raw', dt=start)
+                descriptor = bytes.fromhex('a55a0500004081')
+                for dt, stream, data in [
+                    (0, raw, STOP_CMD), (0, raw, create_pwm_packet(660)),
+                    (0.98, serial, descriptor), (1, raw, SCAN_CMD),
+                    (5, timer, 5), (6, timer, 6), (6, raw, SCAN_CMD),
+                    (11, timer, 11), (11, raw, SCAN_CMD),
+                    (12, serial, descriptor), (16, timer, 16),
+                ]:
+                    logger.write(stream, serialize(data), dt=timedelta(seconds=dt))
+            with self.assertLogs('osgar.drivers.rplidar', level='WARNING') as logs:
+                self.replay_log(filename)
+            self.assertEqual(len(logs.output), 2)
 
     def test_driver_registration(self):
         cls = get_class_by_name('rplidar')
