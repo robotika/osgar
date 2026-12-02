@@ -18,7 +18,7 @@ setuptools.setup(
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/robotika/osgar",
-    python_requires=">=3.7",
+    python_requires=">=3.9",
     packages=['osgar', 'osgar.drivers', 'osgar.lib', 'osgar.tools', 'osgar.platforms', 'osgar.proc'],
     package_data={
         '': ['config/*.json'],
