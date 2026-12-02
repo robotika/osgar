@@ -33,8 +33,6 @@ class Recorder:
         for name, module_config in config['modules'].items():
             if name == '_system':
                 raise ValueError('_system is reserved for lifecycle messages')
-            if 'shutdown_group' in module_config:
-                raise ValueError(f'{name}: replace shutdown_group with shutdown_after')
             dependencies = module_config.get('shutdown_after', [])
             if not isinstance(dependencies, list) or any(not isinstance(dep, str) for dep in dependencies):
                 raise ValueError(f'{name}.shutdown_after must be a list of module names')

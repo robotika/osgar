@@ -345,7 +345,6 @@ class RecorderTest(unittest.TestCase):
             ({'bad': {'shutdown_after': ['bad']}}, 'shutdown_after cycle'),
             ({'one': {'shutdown_after': ['two']},
               'two': {'shutdown_after': ['one']}}, 'shutdown_after cycle'),
-            ({'bad': {'shutdown_group': 'transport'}}, 'replace shutdown_group'),
             ({'_system': {}}, '_system is reserved'),
         ]
         for modules, error in cases:

@@ -43,9 +43,6 @@ all its listed dependencies finish, even if unrelated modules are still
 stopping. Returning from `join()` must mean all of the module's threads have
 finished. Unknown names and cycles are rejected before modules start.
 
-If you used `shutdown_group` on the development branch, replace it with
-`shutdown_after` on each transport and list the modules it needs to wait for.
-
 ## Add shutdown behavior to a module
 
 Define `on_shutdown(self, data)` to receive one queued shutdown message.
