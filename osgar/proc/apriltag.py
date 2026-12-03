@@ -20,7 +20,14 @@ class AprilTag(Node):
             '25h9': cv2.aruco.DICT_APRILTAG_25h9,
             '36h11': cv2.aruco.DICT_APRILTAG_36h11,
         }[apriltag_type]
+        self.latest_only = config.get('latest_only', False)
+        if not isinstance(self.latest_only, bool):
+            raise ValueError('latest_only must be boolean')
         bus.register('apriltags', 'targets')
+        self.images_dropped = 0
+        self.processed_until = None
+        if self.latest_only:
+            bus.register('images_dropped')
         self.codec = av.CodecContext.create('hevc', 'r')  # h265
 
     def detect_april_tags(self, image):
@@ -52,19 +59,37 @@ class AprilTag(Node):
         self.publish('apriltags', tags)
         targets = [[self.corners_to_dist(c), self.corners_to_angle(c)] for c in tags[1]]
         self.publish('targets', targets)
+        if self.latest_only:
+            # Use the logged completion timestamp so replay can reproduce drops.
+            self.processed_until = self.publish('images_dropped', self.images_dropped)
+
+    def is_stale(self):
+        return self.processed_until is not None and self.time <= self.processed_until
+
+    def drop_image(self):
+        self.images_dropped += 1
+        self.publish('images_dropped', self.images_dropped)
 
     def on_jpeg(self, data):
+        if self.is_stale():
+            self.drop_image()
+            return
         nparr = np.frombuffer(data, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         self.process_and_publish(img)
 
     def on_video(self, data):
+        stale = self.is_stale()
         try:
             packets = self.codec.parse(data)
             for packet in packets:
                 try:
                     frames = self.codec.decode(packet)
                     for frame in frames:
+                        # Keep feeding the decoder for inter-frame references.
+                        if stale:
+                            self.drop_image()
+                            continue
                         img = frame.to_ndarray(format='bgr24')
                         if img is not None:
                             self.process_and_publish(img)
