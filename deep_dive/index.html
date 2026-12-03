@@ -278,7 +278,7 @@
         # ... heavy computation ...
         publish_time = self.publish('processed_data', result)
         delay = publish_time - self.time</code>
-2.  <strong>Bus Queue Delay</strong>: The <code>_BusHandler</code> internally tracks <code>max_delay</code>, which is the difference between the timestamp of data being published and the timestamp of the last data received by that module's <code>listen()</code> loop. A large delay here indicates that the module's input queue is backing up because it cannot process incoming messages fast enough.</p>
+2.  <strong>Bus Queue Delay</strong> measures the time from the last input consumed by <code>listen()</code> to publication. It includes time spent waiting in the input queue and processing the input. The bus tracks the maximum delay and writes a stream 0 warning on the first delay over 100 ms. Further warnings are limited to one per second per module and include the count and peak delay since the previous report.</p>
 <h2 id="5-serialization-with-msgpack">5. Serialization with Msgpack</h2>
 <p>OSGAR uses <code>msgpack</code> for efficient binary serialization of messages.</p>
 <ul>
@@ -294,6 +294,7 @@
 <li><strong>Output Thread</strong>: Listens to the OSGAR bus for outgoing commands and writes them to the hardware (e.g., <code>com.write()</code>).</li>
 </ol>
 <p>This separation ensures that receiving data from a sensor is not blocked by waiting for a command to be published, and vice-versa.</p>
+<p>For data acquired independently of bus inputs, call <code>bus.publish(channel, data, input_derived=False)</code>. For example, <code>LogSerial</code> and <code>PeakCAN</code> use this for hardware reads because the last outgoing command's timestamp cannot measure the delay of an incoming read.</p>
 <h3 id="asyncnode-and-async-io">AsyncNode and async I/O</h3>
 <p>Use <code>osgar.asyncnode.AsyncNode</code> when a device library provides coroutines for connecting, reading, or writing. For example, an OPC UA client can keep its connection open while bus handlers await writes to PLC variables. Ordinary synchronous processing can continue to use <code>Node</code>.</p>
 <p><code>AsyncNode.run()</code> creates an event loop in the node's thread and executes <code>main()</code>. The default <code>main()</code> awaits <code>listen_loop()</code>, which receives bus messages through <code>listen_async()</code> and dispatches them with <code>update_async()</code>. The blocking bus read runs in an executor worker so it does not block the event loop.</p>
