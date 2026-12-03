@@ -39,10 +39,13 @@ class LogSerial:
         self.output_thread.join(timeout=timeout)
 
     def run_input(self):
-        while self.bus.is_alive():
-            data = self.com.read(1024)
-            if len(data) > 0:
-                self.bus.publish('raw', data)
+        try:
+            while self.bus.is_alive():
+                data = self.com.read(1024)
+                if len(data) > 0:
+                    self.bus.publish('raw', data, input_derived=False)
+        except BusShutdownException:
+            pass
 
     def slot_raw(self, timestamp, data):
         self.com.write(data)
