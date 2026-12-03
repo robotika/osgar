@@ -54,7 +54,7 @@ class AprilTag(Node):
 
     def process_and_publish(self, img):
         tags = self.detect_april_tags(img)
-        if len(tags[0]) > 0:
+        if self.verbose and tags[0]:
             print(self.time, tags, [self.corners_to_dist(c) for c in tags[1]])
         self.publish('apriltags', tags)
         targets = [[self.corners_to_dist(c), self.corners_to_angle(c)] for c in tags[1]]
