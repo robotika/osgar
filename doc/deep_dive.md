@@ -136,7 +136,7 @@ There are two ways to monitor delay in OSGAR:
         publish_time = self.publish('processed_data', result)
         delay = publish_time - self.time
     ```
-2.  **Bus Queue Delay**: The `_BusHandler` internally tracks `max_delay`, which is the difference between the timestamp of data being published and the timestamp of the last data received by that module's `listen()` loop. A large delay here indicates that the module's input queue is backing up because it cannot process incoming messages fast enough.
+2.  **Bus Queue Delay** measures the time from the last input consumed by `listen()` to publication. It includes time spent waiting in the input queue and processing the input. The bus tracks the maximum delay and writes a stream 0 warning on the first delay over 100 ms. Further warnings are limited to one per second per module and include the count and peak delay since the previous report.
 
 ## 5. Serialization with Msgpack
 
@@ -156,6 +156,8 @@ While standard `Node`s have one thread for the `listen()`/`update()` loop, compl
 2.  **Output Thread**: Listens to the OSGAR bus for outgoing commands and writes them to the hardware (e.g., `com.write()`).
 
 This separation ensures that receiving data from a sensor is not blocked by waiting for a command to be published, and vice-versa.
+
+For data acquired independently of bus inputs, call `bus.publish(channel, data, input_derived=False)`. For example, `LogSerial` and `PeakCAN` use this for hardware reads because the last outgoing command's timestamp cannot measure the delay of an incoming read.
 
 ### AsyncNode and async I/O
 
