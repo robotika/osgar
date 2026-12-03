@@ -13,6 +13,7 @@ from osgar.lib.serialize import serialize, deserialize, compress
 
 # restrict replay time from given input
 ASSERT_QUEUE_DELAY = timedelta(seconds=.1)
+DELAY_REPORT_INTERVAL = timedelta(seconds=1)
 
 def almost_equal(data, ref_data):
     if isinstance(data, float) and isinstance(ref_data, float):
@@ -86,6 +87,9 @@ class _BusHandler:
         self._time = None
         self.max_delay = timedelta()
         self.max_delay_timestamp = timedelta()
+        self._last_delay_report = None
+        self._delay_count = 0
+        self._delay_peak = None
 
     def register(self, *outputs):
         for name_and_type in outputs:
@@ -129,7 +133,8 @@ class _BusHandler:
         else:
             self.out[output].append((receiver.queue, input))
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
+        """Publish data. Use input_derived=False for independent acquisitions."""
         stream_id = self.stream_id[channel]  # local maping of indexes
         if stream_id in self.no_output:
             to_write = serialize(None)  # i.e. at least there will be timestamp record
@@ -142,14 +147,25 @@ class _BusHandler:
             if self.closed:
                 raise BusShutdownException()
             timestamp = self.logger.write(stream_id, to_write)
-            if self._time is not None:
-                delay = timestamp - self._time
+            input_time = self._time if input_derived else None
+            if input_time is not None:
+                delay = timestamp - input_time
                 if delay > self.max_delay:
                     self.max_delay = delay
                     self.max_delay_timestamp = timestamp
                 if delay > ASSERT_QUEUE_DELAY:
-                    caller = inspect.currentframe().f_back.f_code.co_name
-                    self.report_error(delay=delay.total_seconds(), channel=channel, caller=caller)
+                    self._delay_count += 1
+                    if self._delay_peak is None or delay > self._delay_peak[0]:
+                        caller = inspect.currentframe().f_back.f_code.co_name
+                        self._delay_peak = delay, channel, caller
+                    if (self._last_delay_report is None or
+                            timestamp - self._last_delay_report >= DELAY_REPORT_INTERVAL):
+                        peak, peak_channel, peak_caller = self._delay_peak
+                        self.report_error(delay=peak.total_seconds(), channel=peak_channel,
+                                          caller=peak_caller, count=self._delay_count)
+                        self._last_delay_report = timestamp
+                        self._delay_count = 0
+                        self._delay_peak = None
 
             for queue, input_channel in self.out[channel]:
                 queue.put((timestamp, input_channel, data))
@@ -231,7 +247,7 @@ class LogBusHandler:
                 break
         return dt, channel, data
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
         assert channel in self.outputs.values(), (channel, tuple(self.outputs.values()))
         dt, stream_id, bytes_data = self._read_next()
         while stream_id not in self.outputs:
@@ -293,7 +309,7 @@ class LogBusHandlerInputsOnly:
             channel = channel[len('slot_'):]  # workaround for non-slot run
         return dt, channel, data
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
         return self.time
 
     def sleep(self, secs):
@@ -328,7 +344,7 @@ class LogBusHandlerInputsReaderOutputsWriter(LogBusHandlerInputsOnly):
                 print('Warning - not defined output times for new stream:', (o, self.outputs))
             self.new_output_index[o.split(':')[0]] = self.writer.register(f'{self.module_name}.{o}', dt=self.time)
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
         self.writer.write(stream_id=self.new_output_index[channel],
                           data=serialize(data),
                           dt=self.time)

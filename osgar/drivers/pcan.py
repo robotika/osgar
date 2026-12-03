@@ -43,10 +43,13 @@ class PeakCAN:
         self.output_thread.join(timeout=timeout)
 
     def run_input(self):
-        while self.bus.is_alive():
-            msg = self.canbus.recv()  # TODO timeout
-            flags = IS_EXTENDED_ID_MASK if msg.is_extended_id else 0
-            self.bus.publish('can', [msg.arbitration_id, msg.data, flags])
+        try:
+            while self.bus.is_alive():
+                msg = self.canbus.recv()  # TODO timeout
+                flags = IS_EXTENDED_ID_MASK if msg.is_extended_id else 0
+                self.bus.publish('can', [msg.arbitration_id, msg.data, flags], input_derived=False)
+        except BusShutdownException:
+            pass
 
     def slot_raw(self, timestamp, packet):
         arbitration_id, data, flags = packet
