@@ -109,22 +109,22 @@ Approach C: First-Class Bundle Manifest with Atomic Multiplexing (Recommended)
 ```mermaid
 graph TD
     subgraph "Producer Node (e.g. RealSense / OAK)"
-        P[Driver Logic] -->|publish_bundle('rgbd', {color, depth})| BH[_BusHandler]
+        P["Driver Logic"] -->|"publish_bundle('rgbd', {color, depth})"| BH["_BusHandler"]
     end
 
     subgraph "OSGAR Bus (_BusHandler)"
-        BH -->|Atomic dt generation| SYNC[Sync & Logger Lock]
-        SYNC -->|Stream 1: color @ dt| LW[(LogWriter)]
-        SYNC -->|Stream 2: depth:gz @ dt| LW
-        SYNC -->|Direct delivery @ dt| Q1[Viewer Queue: 'image', color]
-        SYNC -->|Direct delivery @ dt| Q2[SLAM Queue: 'depth', depth]
-        SYNC -->|Bundled delivery @ dt| Q3[Detector Queue: 'rgbd', {color, depth}]
+        BH -->|"Atomic dt generation"| SYNC["Sync & Logger Lock"]
+        SYNC -->|"Stream 1: color @ dt"| LW[("LogWriter")]
+        SYNC -->|"Stream 2: depth:gz @ dt"| LW
+        SYNC -->|"Direct delivery @ dt"| Q1["Viewer Queue: 'image', color"]
+        SYNC -->|"Direct delivery @ dt"| Q2["SLAM Queue: 'depth', depth"]
+        SYNC -->|"Bundled delivery @ dt"| Q3["Detector Queue: 'rgbd', {color, depth}"]
     end
 
     subgraph "Consumers"
-        Q1 --> C1[Viewer Node<br/>on_image(color)]
-        Q2 --> C2[SLAM Node<br/>on_depth(depth)]
-        Q3 --> C3[RGB-D Detector Node<br/>on_rgbd(bundle)]
+        Q1 --> C1["Viewer Node<br/>on_image(color)"]
+        Q2 --> C2["SLAM Node<br/>on_depth(depth)"]
+        Q3 --> C3["RGB-D Detector Node<br/>on_rgbd(bundle)"]
     end
 ```
 
