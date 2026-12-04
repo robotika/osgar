@@ -1,5 +1,6 @@
 import unittest
-from unittest.mock import MagicMock, call
+from datetime import timedelta
+from unittest.mock import MagicMock, call, patch
 from pathlib import Path
 
 import cv2
@@ -8,6 +9,40 @@ from osgar.proc.apriltag import AprilTag
 
 
 class AprilTagTest(unittest.TestCase):
+    def test_latest_skips_backlogged_images_without_moving_cutoff(self):
+        bus = MagicMock()
+        node = AprilTag({'latest_only': True}, bus)
+        bus.register.assert_any_call('images_dropped')
+        node.detect_april_tags = MagicMock(return_value=[[], []])
+        node.codec = MagicMock()
+        frame = MagicMock()
+        node.codec.parse.return_value = ['packet']
+        node.codec.decode.return_value = [frame]
+
+        with patch('osgar.proc.apriltag.cv2.imdecode') as imdecode:
+            node.time = timedelta(seconds=1)
+            bus.publish.return_value = timedelta(seconds=2)
+            node.on_jpeg(b'first')
+
+            node.time = timedelta(seconds=2)
+            bus.publish.return_value = timedelta(seconds=4)
+            node.on_jpeg(b'queued jpeg')
+            node.on_video(b'queued video')
+            imdecode.assert_called_once()
+            node.codec.decode.assert_called_once_with('packet')
+            frame.to_ndarray.assert_not_called()
+            node.detect_april_tags.assert_called_once()
+
+            node.time = timedelta(seconds=3)
+            node.on_video(b'fresh video')
+            frame.to_ndarray.assert_called_once_with(format='bgr24')
+            self.assertEqual(node.detect_april_tags.call_count, 2)
+
+        self.assertEqual(
+            [entry for entry in bus.publish.call_args_list if entry.args[0] == 'images_dropped'],
+            [call('images_dropped', count) for count in (0, 1, 2, 2)],
+        )
+
     def test_detect_april_tags(self):
         config = {}
         bus = MagicMock()

@@ -1,6 +1,8 @@
 """
   RPLidar A1 / A2 / A3 / S1 / C1 2D Laser Scanner Driver
 """
+from datetime import timedelta
+import logging
 import struct
 
 from osgar.node import Node
@@ -25,6 +27,10 @@ SCAN_TYPE = 0x81
 
 DEFAULT_MOTOR_PWM = 660
 MAX_MOTOR_PWM = 1023
+SCAN_START_TIMEOUT = timedelta(seconds=5)
+SCAN_START_RETRIES = 2
+
+g_logger = logging.getLogger(__name__)
 
 
 def create_pwm_packet(pwm):
@@ -81,6 +87,10 @@ class RPLidar(Node):
         self.first_scan = True
         self.synced = False
         self.count = 0
+        self.stopping = False
+        self.scan_requested_at = None
+        self.scan_retry_at = None
+        self.scan_retries = 0
         if self.scan_size is not None:
             self.scan = [0] * self.scan_size
         else:
@@ -98,6 +108,10 @@ class RPLidar(Node):
         return scan
 
     def on_raw(self, data):
+        if self.stopping:
+            return
+        # Bytes left over from a previous run can arrive before the new SCAN.
+        after_scan_request = self.scan_requested_at is not None and self.time >= self.scan_requested_at
         self.buf += data
         while len(self.buf) >= 5:
             # Check for 7-byte scan descriptor: b'\xA5\x5A\x05\x00\x00\x40\x81'
@@ -107,6 +121,8 @@ class RPLidar(Node):
                 if self.buf[2] == 5 and self.buf[6] == SCAN_TYPE:
                     self.buf = self.buf[DESCRIPTOR_LEN:]
                     self.synced = True
+                    if after_scan_request:
+                        self.scan_retry_at = None
                     continue
                 else:
                     self.buf = self.buf[2:]
@@ -136,6 +152,8 @@ class RPLidar(Node):
             if new_scan:
                 if not self.first_scan and self.count >= self.min_len:
                     self.publish('scan', self.apply_mask(self.scan))
+                    if after_scan_request:
+                        self.scan_retry_at = None
                 self.first_scan = False
                 if self.scan_size is not None:
                     self.scan = [0] * self.scan_size
@@ -154,6 +172,19 @@ class RPLidar(Node):
             elif self.scan_size is None:
                 self.scan.append(0)
 
+    def on_tick(self, data):
+        """Retry a silent scan start using an optional, recorded timer input."""
+        if self.stopping or self.scan_retry_at is None or self.time < self.scan_retry_at:
+            return
+        if self.scan_retries == SCAN_START_RETRIES:
+            g_logger.warning('RPLidar did not respond to SCAN after %d retries', self.scan_retries)
+            self.scan_retry_at = None
+            return
+        self.scan_retries += 1
+        g_logger.warning('RPLidar did not respond to SCAN, retrying (%d/%d)',
+                         self.scan_retries, SCAN_START_RETRIES)
+        self.scan_retry_at = self.publish('raw', SCAN_CMD) + SCAN_START_TIMEOUT
+
     def run(self):
         # 1. Stop scanning in case sensor was previously running
         self.publish('raw', STOP_CMD)
@@ -163,27 +194,23 @@ class RPLidar(Node):
             self.publish('raw', create_pwm_packet(self.motor_pwm))
             self.sleep(0.02)
         # 3. Request scan
-        self.publish('raw', SCAN_CMD)
-        try:
-            while True:
-                self.update()
-        except BusShutdownException:
-            pass
-        finally:
+        self.scan_requested_at = self.publish('raw', SCAN_CMD)
+        self.scan_retry_at = self.scan_requested_at + SCAN_START_TIMEOUT
+        super().run()
+        if not self.stopping:
             try:
-                self.publish('raw', STOP_CMD)
-                if self.motor_pwm is not None:
-                    self.publish('raw', create_pwm_packet(0))
-            except Exception:
+                self._send_stop_commands()
+            except BusShutdownException:
                 pass
 
-    def request_stop(self):
-        try:
-            self.publish('raw', STOP_CMD)
-            if self.motor_pwm is not None:
-                self.publish('raw', create_pwm_packet(0))
-        except Exception:
-            pass
-        super().request_stop()
+    def _send_stop_commands(self):
+        self.publish('raw', STOP_CMD)
+        if self.motor_pwm is not None:
+            self.publish('raw', create_pwm_packet(0))
+
+    def on_shutdown(self, data):
+        self.stopping = True
+        self._send_stop_commands()
+        self.request_stop()
 
 # vim: expandtab sw=4 ts=4

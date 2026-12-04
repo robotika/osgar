@@ -5,7 +5,7 @@ with open("README.md", "r") as fh:
 
 setuptools.setup(
     name="osgar",
-    version="1.1.0",
+    version="1.2.0",
     install_requires=[
           'msgpack>=1.0.0',
       ],
@@ -18,7 +18,7 @@ setuptools.setup(
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/robotika/osgar",
-    python_requires=">=3.6",
+    python_requires=">=3.9",
     packages=['osgar', 'osgar.drivers', 'osgar.lib', 'osgar.tools', 'osgar.platforms', 'osgar.proc'],
     package_data={
         '': ['config/*.json'],

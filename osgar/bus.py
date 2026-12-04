@@ -13,6 +13,7 @@ from osgar.lib.serialize import serialize, deserialize, compress
 
 # restrict replay time from given input
 ASSERT_QUEUE_DELAY = timedelta(seconds=.1)
+DELAY_REPORT_INTERVAL = timedelta(seconds=1)
 
 def almost_equal(data, ref_data):
     if isinstance(data, float) and isinstance(ref_data, float):
@@ -38,9 +39,10 @@ class Bus:
     def __init__(self, logger):
         self.logger = logger
         self.handles = {}
+        self.stop_requested = threading.Event()
 
     def handle(self, name):
-        return self.handles.setdefault(name, _BusHandler(self.logger, name))
+        return self.handles.setdefault(name, _BusHandler(self.logger, name, self.stop_requested))
 
     def connect(self, sender, receiver, modules=None):
         sender, output = sender.split('.')
@@ -52,9 +54,25 @@ class Bus:
             if handle.max_delay > ASSERT_QUEUE_DELAY:
                 yield name, handle.max_delay, handle.max_delay_timestamp
 
+    def enable_shutdown(self, name):
+        """Install a logged system input without requiring configuration links."""
+        system = self.handle('_system')
+        system.register('shutdown_' + name)
+        self.connect('_system.shutdown_' + name, name + '.shutdown')
+
+    def send_shutdown(self, name, data):
+        self.handle('_system').publish('shutdown_' + name, data)
+
+    def close(self):
+        """Prevent late publishers from writing to a closed log after a timeout."""
+        with self.logger.lock:
+            for handle in self.handles.values():
+                handle.closed = True
+                handle.shutdown()
+
 
 class _BusHandler:
-    def __init__(self, logger, name):
+    def __init__(self, logger, name, stop_requested=None):
         self.logger = logger
         self.queue = Queue()
         self.name = name
@@ -62,11 +80,16 @@ class _BusHandler:
         self.slots = {}
         self.stream_id = {}
         self.finished = threading.Event()
+        self.closed = False
+        self.stop_requested = stop_requested if stop_requested is not None else threading.Event()
         self.no_output = set()
         self.compressed_output = set()
         self._time = None
         self.max_delay = timedelta()
         self.max_delay_timestamp = timedelta()
+        self._last_delay_report = None
+        self._delay_count = 0
+        self._delay_peak = None
 
     def register(self, *outputs):
         for name_and_type in outputs:
@@ -110,7 +133,8 @@ class _BusHandler:
         else:
             self.out[output].append((receiver.queue, input))
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
+        """Publish data. Use input_derived=False for independent acquisitions."""
         stream_id = self.stream_id[channel]  # local maping of indexes
         if stream_id in self.no_output:
             to_write = serialize(None)  # i.e. at least there will be timestamp record
@@ -120,15 +144,28 @@ class _BusHandler:
                 to_write = compress(to_write)
 
         with self.logger.lock:
+            if self.closed:
+                raise BusShutdownException()
             timestamp = self.logger.write(stream_id, to_write)
-            if self._time is not None:
-                delay = timestamp - self._time
+            input_time = self._time if input_derived else None
+            if input_time is not None:
+                delay = timestamp - input_time
                 if delay > self.max_delay:
                     self.max_delay = delay
                     self.max_delay_timestamp = timestamp
                 if delay > ASSERT_QUEUE_DELAY:
-                    caller = inspect.currentframe().f_back.f_code.co_name
-                    self.report_error(delay=delay.total_seconds(), channel=channel, caller=caller)
+                    self._delay_count += 1
+                    if self._delay_peak is None or delay > self._delay_peak[0]:
+                        caller = inspect.currentframe().f_back.f_code.co_name
+                        self._delay_peak = delay, channel, caller
+                    if (self._last_delay_report is None or
+                            timestamp - self._last_delay_report >= DELAY_REPORT_INTERVAL):
+                        peak, peak_channel, peak_caller = self._delay_peak
+                        self.report_error(delay=peak.total_seconds(), channel=peak_channel,
+                                          caller=peak_caller, count=self._delay_count)
+                        self._last_delay_report = timestamp
+                        self._delay_count = 0
+                        self._delay_peak = None
 
             for queue, input_channel in self.out[channel]:
                 queue.put((timestamp, input_channel, data))
@@ -153,11 +190,17 @@ class _BusHandler:
         self.finished.set()
         self.queue.put(None)
 
+    def request_stop(self):
+        """Ask the recorder to stop the run; keep this handle available for cleanup."""
+        self.stop_requested.set()
+
     def report_error(self, **err):
         data = dict(name=self.name)
         err.pop('name', None)
         data.update(err)
-        self.logger.write(0, bytes(str(data), encoding='ascii'))
+        with self.logger.lock:
+            if not self.closed:
+                self.logger.write(0, bytes(str(data), encoding='ascii'))
 
 
 class LogBusHandler:
@@ -182,6 +225,9 @@ class LogBusHandler:
             # ignore :gz and :null modifiers
             assert o.split(':')[0] in self.outputs.values(), (o, self.outputs)
 
+    def is_alive(self):
+        return not self.finished.is_set()
+
     def listen(self):
         while True:
             if self.finished.is_set():
@@ -201,7 +247,7 @@ class LogBusHandler:
                 break
         return dt, channel, data
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
         assert channel in self.outputs.values(), (channel, tuple(self.outputs.values()))
         dt, stream_id, bytes_data = self._read_next()
         while stream_id not in self.outputs:
@@ -231,6 +277,10 @@ class LogBusHandler:
     def shutdown(self):
         raise SystemExit()
 
+    def request_stop(self):
+        """Keep replaying until recorded shutdown messages or end of log."""
+        pass
+
     def report_error(self, err):
         print(self.time, err)
 
@@ -244,6 +294,9 @@ class LogBusHandlerInputsOnly:
     def register(self, *outputs):
         pass
 
+    def is_alive(self):
+        return True
+
     def listen(self):
         try:
             dt, stream_id, bytes_data = next(self.reader)
@@ -256,7 +309,7 @@ class LogBusHandlerInputsOnly:
             channel = channel[len('slot_'):]  # workaround for non-slot run
         return dt, channel, data
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
         return self.time
 
     def sleep(self, secs):
@@ -264,6 +317,10 @@ class LogBusHandlerInputsOnly:
 
     def shutdown(self):
         raise SystemExit()
+
+    def request_stop(self):
+        """Keep replaying until recorded shutdown messages or end of log."""
+        pass
 
     def report_error(self, err):
         print(self.time, err)
@@ -287,7 +344,7 @@ class LogBusHandlerInputsReaderOutputsWriter(LogBusHandlerInputsOnly):
                 print('Warning - not defined output times for new stream:', (o, self.outputs))
             self.new_output_index[o.split(':')[0]] = self.writer.register(f'{self.module_name}.{o}', dt=self.time)
 
-    def publish(self, channel, data):
+    def publish(self, channel, data, *, input_derived=True):
         self.writer.write(stream_id=self.new_output_index[channel],
                           data=serialize(data),
                           dt=self.time)

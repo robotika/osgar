@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "robot": {
+    "modules": {
+      "wheel": {
+        "driver": "osgar.drivers.joystick:Joystick",
+        "init": {
+          "vendor": "0738",
+          "product": "2217"
+        }
+      },
+      "side_panel": {
+        "driver": "osgar.drivers.joystick:Joystick",
+        "init": {
+          "vendor": "0738",
+          "product": "2218"
+        }
+      }
+    },
+    "links": []
+  }
+}

@@ -8,13 +8,20 @@ from osgar.bus import BusShutdownException
 
 class Node(Thread):
     """
-       Parent classs for all processing "nodes".
+       Base class for processing nodes.
+
+       Defining on_shutdown(self, data) opts the node into one queued shutdown
+       message from the recorder. Custom run loops must dispatch that message
+       through update() or equivalent code. Call request_stop() when cleanup
+       is complete. Without the callback, the recorder calls request_stop()
+       directly.
     """
     def __init__(self, config, bus):
         super().__init__()
         self.setDaemon(True)
         self.bus = bus
         self.time = None
+        self._run_error = None
         self.verbose = False  # set externally via "osgar.replay --verbose ..."
 
     def publish(self, channel, data):
@@ -45,6 +52,9 @@ class Node(Thread):
                 self.update()
         except BusShutdownException:
             pass
+        except Exception as error:
+            self._run_error = error
+            raise
 
     def request_stop(self):
         self.bus.shutdown()

@@ -94,6 +94,7 @@ In this setup, the `serial` module handles physical I/O, the `gps` module parses
 OSGAR's standard implementation uses Python's `threading.Thread`. Each module runs in its own thread, allowing for concurrent execution.
 
 -   **Standard Version**: Modules inherit from `osgar.node.Node`, which is a `threading.Thread`. They spend most of their time in a `listen()` loop, waiting for data on their input queue.
+-   **Async Libraries**: Modules can inherit from `osgar.asyncnode.AsyncNode` to use libraries with an `asyncio` API, such as an OPC UA client. Each node still runs in its own thread, with its own event loop. See [AsyncNode and async I/O](#asyncnode-and-async-io).
 -   **ZMQ Option**: While threads are the default, OSGAR also supports an alternative architecture using processes and communication via a **ZMQ router** (`osgar/zmqrouter.py`). This is useful for multi-language support or better process isolation, but the core principles of the bus remain the same.
 
 ### Mandatory Stream Registration
@@ -135,7 +136,7 @@ There are two ways to monitor delay in OSGAR:
         publish_time = self.publish('processed_data', result)
         delay = publish_time - self.time
     ```
-2.  **Bus Queue Delay**: The `_BusHandler` internally tracks `max_delay`, which is the difference between the timestamp of data being published and the timestamp of the last data received by that module's `listen()` loop. A large delay here indicates that the module's input queue is backing up because it cannot process incoming messages fast enough.
+2.  **Bus Queue Delay** measures the time from the last input consumed by `listen()` to publication. It includes time spent waiting in the input queue and processing the input. The bus tracks the maximum delay and writes a stream 0 warning on the first delay over 100 ms. Further warnings are limited to one per second per module and include the count and peak delay since the previous report.
 
 ## 5. Serialization with Msgpack
 
@@ -155,6 +156,48 @@ While standard `Node`s have one thread for the `listen()`/`update()` loop, compl
 2.  **Output Thread**: Listens to the OSGAR bus for outgoing commands and writes them to the hardware (e.g., `com.write()`).
 
 This separation ensures that receiving data from a sensor is not blocked by waiting for a command to be published, and vice-versa.
+
+For data acquired independently of bus inputs, call `bus.publish(channel, data, input_derived=False)`. For example, `LogSerial` and `PeakCAN` use this for hardware reads because the last outgoing command's timestamp cannot measure the delay of an incoming read.
+
+### AsyncNode and async I/O
+
+Use `osgar.asyncnode.AsyncNode` when a device library provides coroutines for connecting, reading, or writing. For example, an OPC UA client can keep its connection open while bus handlers await writes to PLC variables. Ordinary synchronous processing can continue to use `Node`.
+
+`AsyncNode.run()` creates an event loop in the node's thread and executes `main()`. The default `main()` awaits `listen_loop()`, which receives bus messages through `listen_async()` and dispatches them with `update_async()`. The blocking bus read runs in an executor worker so it does not block the event loop.
+
+Handlers may be `async def on_<channel>(self, data)` or ordinary synchronous methods. Before dispatch, `self.time` is set to the input message's bus timestamp. The listen loop awaits each async handler before receiving the next message, preserving sequential processing. An `await` lets other event-loop tasks run; it does not make bus handlers run concurrently. A slow network operation can therefore cause bus messages to queue up.
+
+Override `main()` to establish a connection before processing messages. Keep connection setup and use on the same event loop, and use an async context manager or `try`/`finally` for cleanup. For example, with the optional `asyncua` library:
+
+```python
+from asyncua import Client
+from osgar.asyncnode import AsyncNode
+
+
+class PLCWriter(AsyncNode):
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        bus.register('written')
+        self.server_url = config['server_url']
+        self.node_id = config['node_id']
+
+    async def main(self):
+        async with Client(url=self.server_url) as client:
+            self.target = client.get_node(self.node_id)
+            await self.listen_loop()
+
+    async def on_value(self, data):
+        await self.target.write_value(data)
+        self.publish('written', data)
+```
+
+Output registration, channel names, and JSON links work as for `Node`. `publish()` remains synchronous and is called without `await`. No special configuration flag enables async execution; choosing an `AsyncNode` subclass is sufficient.
+
+Inside coroutines, use async I/O and `await self.sleep_async(seconds)` rather than blocking calls such as `self.listen()`, `self.sleep()`, or `time.sleep()`. `sleep_async()` uses `asyncio.sleep()`, so it waits for elapsed real time; it does not advance or wait on the recorded bus time in `self.time`. Use bus timestamps for application logic that must follow recorded time.
+
+During a live run, `request_stop()` queues a shutdown sentinel without cancelling `main()`. The bus loop drains earlier messages, then returns so context managers and awaited `finally` blocks can release resources. Custom `main()` implementations must finish when `listen_loop()` returns and arrange for their background tasks to finish. The base class cancels remaining tasks and closes the event loop after `main()` completes. If graceful shutdown exceeds its deadline, the recorder cancels blocked async work; allow that cancellation to propagate. See [Graceful Shutdown](shutdown.md) for lifecycle messages, transport ordering, and timeouts.
+
+See the runnable [AsyncEcho example](https://github.com/robotika/osgar/tree/master/examples/asyncecho) for a TCP server and an application connected through the bus. Replay considerations are described in [Replay and Visualization](#11-replay-and-visualization-osgarreplay).
 
 ## 7. Module Linking and I/O Names
 
@@ -264,6 +307,8 @@ This utility is invaluable for quick data verification and for exporting data to
 ## 11. Replay and Visualization (`osgar.replay`)
 
 The `osgar.replay` tool is used to rerun a specific module from a log file. This is useful for debugging driver logic or testing changes to processing modules without needing the physical robot.
+
+Replay replaces the module's bus with a log-backed handler; it does not replace external connections created by the module. An `AsyncNode` whose `main()` connects to an OPC UA server still needs that server, or an explicit mock or replay implementation. For offline processing, keep logic that consumes recorded bus data separate from live I/O where practical. Inheriting from `AsyncNode` alone does not make network interactions replayable.
 
 ```bash
 python -m osgar.replay --module <module_name> <logfile>
