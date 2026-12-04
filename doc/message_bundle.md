@@ -12,9 +12,9 @@
 >   * **Subscribers**: Choose what they want in `config.json`:
 >     * Standard/legacy nodes link to single channels: `["camera.color", "viewer.image"]` $\rightarrow$ receives only `img`.
 >     * Bundle-aware nodes link to the bundle: `["camera.rgbd", "detector.rgbd"]` $\rightarrow$ receives atomic `{'color': img, 'depth': depth}`.
->   * **Zero Log Redundancy**: Data is logged once under individual streams with identical microsecond timestamps; bundle manifest is saved in Stream 0. Existing log tools work 100% untouched.
->   * **Camera Pose Example**: For fixed cameras, publish constant `mount_pose` per frame in the bundle. Overhead is negligible (<0.05% of frame size), but guarantees all vision nodes (fixed or steered PTZ) use the exact same `img, pose = data` interface without code changes.
->   * **Decoupling Open Point**: To prevent consumer code from hardcoding producer dict keys (`data['color']`), support positional unpacking (`img, depth = data`) or link-level key remapping in config.
+>   * **Zero Log Redundancy**: Data is logged once under individual streams with identical microsecond timestamps; Stream 0 stores the bundle manifest and a marker for each publication. Existing single-stream readers still see the individual payloads.
+>   * **Camera Pose Example**: For fixed cameras, publish constant `mount_pose` per frame in the bundle. Storage overhead is small relative to typical image payloads, but guarantees all vision nodes (fixed or steered PTZ) use the same `image` and `pose` dictionary fields without code changes.
+>   * **Consumer Contract**: Standard bundles use documented dictionary keys shared by producers. Section 8 retains alternative mappings for future discussion.
 
 ## 1. Executive Summary & Problem Analysis
 
@@ -90,15 +90,15 @@ Approach C: First-Class Bundle Manifest with Atomic Multiplexing (Recommended)
 
 | Evaluation Criteria | Approach A: Composite Channel | Approach B: Bus-Level Auto-Sync | Approach C: First-Class Manifest (Recommended) |
 | :--- | :--- | :--- | :--- |
-| **Publishing Ergonomics** | `publish('rgbd', dict)` | Standard `publish()` calls | `publish_bundle('rgbd', dict)` or `publish_bundle(dict)` |
+| **Publishing Ergonomics** | `publish('rgbd', dict)` | Standard `publish()` calls | `publish_bundle('rgbd', dict)` |
 | **Single-Channel Consumption** | Requires virtual slicing in Bus | Native | Native (direct queue routing) |
 | **Bundle Consumption** | Native | Requires buffering & matching in Bus | Native (atomic queue item) |
 | **Log Storage & Duplication** | Monolithic stream (no dup, but breaks stream tools) | Separate streams (no dup, but timestamps differ) | **Zero duplication**: Component streams logged atomically with identical $t$; bundle metadata in Stream 0 |
 | **Channel Compression (:gz)** | Difficult (applied to entire blob) | Native per channel | **Native per channel** (preserved) |
-| **Replay Compatibility** | Easy for bundle, hard for legacy | Complex (requires fuzzy window matching in replay) | **Deterministic**: Shared $t$ and Stream 0 manifest eliminate matching ambiguity |
+| **Replay Compatibility** | Easy for bundle, hard for legacy | Complex (requires fuzzy window matching in replay) | **Deterministic**: A publication marker identifies the exact constituent records |
 | **Tooling Impact (`osgar.logger`)** | ❌ Cannot view `camera.color` directly | ✔ Works | **✔ Works directly out of the box** |
 
-**Conclusion:** **Approach C** is selected. It avoids data duplication, preserves per-channel compression modifiers, maintains complete compatibility with existing logging and replay tools, and guarantees zero-latency, zero-guessing atomic delivery to consumers.
+**Conclusion:** **Approach C** is selected. It avoids data duplication, preserves per-channel compression modifiers, preserves single-stream log access, and delivers the whole bundle in one queue item. Bundle-aware replay requires the publication markers described below.
 
 ---
 
@@ -144,12 +144,6 @@ class RealSense(Node):
         self.bus.register('color', 'depth:gz', 'infra',
                           bundles={'rgbd': ['color', 'depth']})
 ```
-*Alternatively, a dedicated helper method can be provided:*
-```python
-self.bus.register('color', 'depth:gz', 'infra')
-self.bus.register_bundle('rgbd', ['color', 'depth'])
-```
-
 #### Publishing
 To emit bundled data atomically:
 
@@ -160,11 +154,6 @@ self.publish_bundle('rgbd', {
     'depth': depth_numpy_array
 })
 ```
-*Convenience form:* If a node only defines a single bundle, the bundle name can be inferred:
-```python
-self.publish_bundle({'color': color_jpeg_bytes, 'depth': depth_numpy_array})
-```
-
 `publish_bundle` returns the assigned `timestamp` (`timedelta`).
 
 ---
@@ -219,7 +208,7 @@ class Detector(Node):
         # 'data' is the dictionary published in the bundle:
         color = data['color']
         depth = data['depth']
-        
+
         # Immediate processing with guaranteed temporal alignment:
         detections = self.model.predict(color, depth)
         self.publish('detections', detections)
@@ -242,42 +231,22 @@ For legacy nodes receiving individual channels, their handlers (`on_image`, `on_
    ```
    *Note:* Existing `lookup_stream_names()` ignores any Stream 0 dictionary that does not have the `'names'` key. Thus, this addition causes zero parse errors in legacy readers.
 
-2. **Packet Writing on `publish_bundle`**:
-   The bus handler writes packets for each component channel in the bundle using a **single atomic lock and identical timestamp $t$**:
-   ```python
-   with self.logger.lock:
-       dt = self.logger.get_time()  # Shared timestamp for the entire bundle
-       for channel, data in bundle.items():
-           stream_id = self.stream_id[channel]
-           to_write = serialize(data)
-           if stream_id in self.compressed_output:
-               to_write = compress(to_write)
-           self.logger.write(stream_id, to_write, dt=dt)
-   ```
-   * Result: **Zero redundant bytes stored on disk.**
-   * `camera.color` is readable via `osgar.logger --stream camera.color`.
-   * `camera.depth` is compressed with `:gz` and readable via `LogReaderEx`.
-   * Both packets are stored contiguously in the log file with identical microsecond timestamps.
+2. **Per-Publication Marker**:
+   Write a Stream 0 record such as `{'bundle': 'camera.rgbd'}` immediately before the constituent packets. The manifest determines the packet count and order. The marker also lists any members suppressed by `:null` so replay can distinguish suppression from a legitimate `None` value. The marker and all member packets share one timestamp and are written under the logger lock. Each marker begins a distinct publication, including when two publications share a timestamp or a standalone publish has that timestamp.
+3. **Packet Writing and Compatibility**:
+   Store payloads in their ordinary streams using the configured per-stream modifiers. A legacy single-stream reader can still select `camera.color` or `camera.depth`. The marker adds metadata but does not duplicate payloads. Register schemas before any data packets, and keep the existing command-line, configuration, and stream-name records in their established order.
 
 ---
 
 ### 4.6 Replay Engine Architecture (`osgar.bus.LogBusHandler` & `osgar.replay`)
 
-During log replay, a node may listen to a bundle channel (`camera.rgbd`), but the log contains only constituent streams (`camera.color` and `camera.depth`).
+Read bundle definitions from the log header and recognize publication markers before applying stream filtering. Consume each marked batch as a unit and validate the member IDs, order, and timestamp. Standalone packets remain standalone events. Drop an incomplete batch with a diagnostic when the file ends or a duration limit cuts it short. In strict replay, treat corruption in a relevant batch as a verification failure. Older unmarked logs support constituent replay, and a requested bundle link on such a log should produce a clear diagnostic.
 
-#### Replay Resolution Algorithm
-1. **Manifest Extraction**:
-   `osgar.replay` reads the bundle manifest from Stream 0 or resolves it from the registered driver configuration.
-2. **Input Mapping**:
-   If module `detector` links `camera.rgbd -> detector.rgbd`:
-   `inputs` maps both `stream_id(camera.color)` and `stream_id(camera.depth)` to bundle group `rgbd`.
-3. **LogBusHandler Buffer Aggregation**:
-   When `LogBusHandler.listen()` reads from the log:
-   - When Stream 1 (`camera.color`) arrives with timestamp `dt`: it is placed in an active bundle accumulator for `(rgbd, dt)`.
-   - When Stream 2 (`camera.depth`) arrives with the same `dt`: the accumulator is complete.
-   - `listen()` returns `(dt, 'rgbd', {'color': color, 'depth': depth})` to the caller.
-4. **Dropped Frame & Incomplete Bundle Safety**:
-   If a packet with `dt_next > dt` arrives before all bundle constituents have been read, an incomplete bundle warning is logged and the partial frame is flushed or dropped according to configuration.
+A single source stream can feed several input destinations. Replay must project a completed batch onto every selected constituent and bundle link, including a node that subscribes to both. Preserve the live dispatch order: constituent deliveries in manifest order, then bundle deliveries, with synchronous slots handled as in the live runtime. Keep input events encountered during strict output verification available to subsequent listens.
+
+Strict replay must also verify the producer's `publish_bundle()` against the next recorded output batch, including bundle identity, member values, and timestamp. `--force` needs the same input reconstruction. With an output file, it also needs to write the regenerated manifest and marked output batches.
+
+For `:null`, the live runtime delivers the original value and the log stores `None`. Preserve that behavior for constituent streams and allow live bundle delivery. Reject bundle-input replay with a clear diagnostic if a required member was logged as `:null`. Strict producer replay can verify the identity and order of those members and compare values for members with recorded payloads.
 
 ---
 
@@ -315,13 +284,14 @@ For fixed cameras, should the driver publish a constant orientation/pose with ev
    Downstream nodes (e.g. 3D object detectors, semantic segmentation, point cloud reprojectors) consume the bundle uniformly:
    ```python
    def on_camera(self, data):
-       img, camera_pose = data  # Uniform across ALL camera types
+       img = data['image']
+       camera_pose = data['pose']
    ```
    Consumer modules do not need conditional logic or configuration flags to check whether the robot has a fixed camera (reading a static parameter) or a steered camera (listening to a servo stream).
-2. **Negligible Storage & Bus Overhead (< 0.05%)**:
-   - A 3D pose `[[x, y, z], [qx, qy, qz, qw]]` serializes to **~35 bytes** in msgpack.
+2. **Storage Overhead**:
+   - A 3D pose `[[x, y, z], [qx, qy, qz, qw]]` takes tens of bytes in MessagePack. The exact size depends on the numeric types.
    - A single JPEG frame is **50,000 to 200,000 bytes**; a depth frame is **500,000+ bytes**.
-   - Repeatedly publishing the static pose adds under **0.05%** to log file size and takes negligible CPU time.
+   - Account for the pose packet header and bundle marker when estimating per-frame overhead.
 3. **Single Source of Truth for Calibration**:
    In legacy configurations, because raw cameras did not emit their pose, the camera mount pose had to be duplicated into every consumer's `init` parameters (e.g. duplicated across `detector`, `obstacle_detector`, etc.). If physical calibration shifted, multiple configuration entries had to be maintained. Emitting `pose` in the camera bundle centralizes calibration into the camera driver.
 
@@ -365,6 +335,8 @@ def on_frame_received(self, frame):
     })
 ```
 
+Use feedback timestamped at exposure or interpolate timestamped feedback onto the exposure time. The callback-time angle in this example is suitable only when the hardware guarantees that it corresponds to the frame.
+
 #### Pattern C: Decoupled Steered Camera (Separate Camera & Servo Drivers)
 When the camera is a standard USB camera (Driver A) and the servo is driven via CAN/Serial (Driver B):
 * An intermediate **`CameraRig`** node subscribes to `camera.image` and `servo.angle`. Upon receiving each image, it pairs it with the latest interpolated servo angle and outputs the unified bundle `camera_rig.camera`.
@@ -393,22 +365,18 @@ It is critical to distinguish between coordinate frames:
   self.bundle_subscribers = {} # bundle_name -> [(queue, input_channel), ...]
   ```
 * Update `register()`:
-  - Support keyword argument `bundles=None` or method `register_bundle(name, channels)`.
+  - Support the keyword argument `bundles=None`.
   - Validate that all channels listed in the bundle exist in `self.stream_id`.
   - Record the bundle in `self.logger` (if logger supports bundle registration).
 * Update `connect()`:
   - If `output in self.bundles`: store subscriber in `self.bundle_subscribers[output]`.
-* Implement `publish_bundle(bundle_name, data_dict)`:
-  - Acquire `with self.logger.lock:`.
-  - Calculate single `timestamp`.
-  - For each `channel, payload` in `data_dict`:
-    - Serialize, compress (if configured), and write to log via `self.logger.write(stream_id, data, dt=timestamp)`.
-    - Dispatch to individual subscribers in `self.out[channel]`.
-    - Dispatch to individual slots in `self.slots[channel]`.
-  - For `queue, input_channel` in `self.bundle_subscribers.get(bundle_name, [])`:
-    - `queue.put((timestamp, input_channel, data_dict))`
-  - For bundle slots: invoke with `(timestamp, data_dict)`.
-  - Return `timestamp`.
+* Implement `publish_bundle(bundle_name, data_dict, *, input_derived=True)`:
+  - Validate the bundle name and exact member set before logging. Reject duplicate members and stream/bundle name collisions at registration.
+  - Prepare all serialized member payloads in manifest order before taking the logger lock. Apply the same `:gz`, `:null`, and configuration override rules as ordinary publishes.
+  - Under the logger lock, check shutdown state. Write the marker first using the timestamp returned by `LogWriter.write()`, then write every member with that timestamp. On a write error, propagate the failure before notifying subscribers.
+  - Preserve delay accounting for input-derived publications and support `input_derived=False` for independent acquisitions. Write any diagnostic records outside the marked batch.
+  - Dispatch constituent queue entries and slots in manifest order, then dispatch the complete bundle to each bundle subscriber as one queue entry or slot call. Complete the log batch before invoking any callback. A slot exception may still interrupt live dispatch, and a reentrant slot may publish a separate event during dispatch. Return the timestamp on success.
+  - Atomic delivery refers to a whole bundle in one event for a bundle subscriber. Constituent subscribers receive separate events, and the log reader may encounter a partial final batch after interruption.
 
 #### 1.2 `osgar/logger.py`: Bundle Manifest in Stream 0
 * Add `register_bundle(bundle_name, stream_names)` to `LogWriter`:
@@ -429,58 +397,31 @@ It is critical to distinguish between coordinate frames:
 
 * Add delegation method to `Node`:
   ```python
-  def publish_bundle(self, bundle_name, data=None):
-      if data is None and isinstance(bundle_name, dict):
-          # Convenience overload: publish_bundle({'color': ..., 'depth': ...})
-          data = bundle_name
-          bundle_name = next(iter(self.bus.bundles.keys()))
-      return self.bus.publish_bundle(bundle_name, data)
+  def publish_bundle(self, bundle_name, data, *, input_derived=True):
+      return self.bus.publish_bundle(bundle_name, data, input_derived=input_derived)
   ```
 
 ---
 
 ### Phase 3: Replay Engine (`osgar/bus.py`, `osgar/replay.py`)
 
-#### 3.1 `osgar/bus.py`: `LogBusHandler`
-* Add bundle accumulator in `LogBusHandler`:
-  ```python
-  self.bundle_accumulators = {}  # (bundle_name, dt) -> {channel: data}
-  self.bundle_definitions = {}   # bundle_name -> set(channel_names)
-  ```
-* In `listen()`:
-  - Read next stream from log.
-  - If stream belongs to an input bundle:
-    - Add to accumulator for `(bundle_name, dt)`.
-    - If all required channels for `bundle_name` at `dt` have arrived:
-      - Return `(dt, input_channel, completed_bundle_dict)`.
-  - If stream is a normal input: return `(dt, channel, data)` as before.
-
-#### 3.2 `osgar/replay.py`
-* In `replay()`:
-  - Detect links where `edge_from` corresponds to a bundle.
-  - Register all constituent streams of the bundle in `inputs`.
-  - Pass bundle definitions to `LogBusHandler`.
+Use the batch decoder in strict replay and both `--force` paths. Resolve recording definitions from Stream 0 before building the input and output maps. Test that the producer can verify a marked batch and that regenerated output logs preserve the manifest and markers. Apply the same dictionary contract to normal handlers, asynchronous handlers, and slots.
 
 ---
 
 ### Phase 4: Multi-Process ZMQ Router (`osgar/zmqrouter.py`)
 
-* Update `_Bus`:
-  - Add `publish_bundle(bundle_name, data_dict)`.
-  - Support bundle registration in `register()`.
-* Update `_Router`:
-  - Support `b"publish_bundle"` command in `_Router.receive()` and dispatch.
+* Extend the registration handshake to validate manifests and register them before workers start publishing.
+* Send each publication as one multipart request and acknowledge it with the assigned timestamp. The router writes the same marked log batch as the threaded runtime, then routes constituent and bundle events through the existing subscription queues.
+* Extend the receive path to decode a whole bundle as one event and preserve the same local input names and payload shape. Verify that legacy registration, publication and listening still work.
 
 ---
 
 ### Phase 5: Driver Migration & Verification
 
-* **Update Target Sensor Drivers**:
-  - `osgar/drivers/realsense.py`: Migrate `depth_callback` to emit `rgbd` bundle.
-  - `osgar/drivers/oak_camera_v3.py`: Migrate synchronized queues (color, depth, detections) to `publish_bundle()`, eliminating the need for `*_seq` workaround streams.
-  - `osgar/drivers/lord_imu.py`: Bundle rotation and orientation if emitted simultaneously.
-* **Deprecate Intermediate Nodes**:
-  - Deprecate `_deprecated/subt/bundle_rgbd.py` in favor of native bus bundling.
+* Start with `RealSense.depth_callback` and its RGB-enabled framesets. Preserve depth-only configurations and keep optional infrared available on its constituent stream.
+* For OAK, match the independently published outputs by acquisition sequence or sensor timestamp before calling `publish_bundle()`. Keep `*_seq` streams until existing consumers have migrated. Apply the same acquisition check to any future IMU bundle.
+* The deprecated RGB-D bundler also reprojects depth and attaches pose. Retain those operations wherever its consumers depend on them.
 
 ---
 
@@ -495,12 +436,16 @@ It is critical to distinguish between coordinate frames:
    - Record a test log containing a bundle publish.
    - Replay a mock node subscribed to the bundle and verify that `on_bundle` receives the assembled dictionary.
    - Replay a mock node subscribed only to a constituent stream and verify it receives only that stream.
+   - Cover equal timestamps across distinct batches and standalone publishes, a truncated batch, overlapping subscriptions, strict producer verification, both `--force` paths, and `:null` replay diagnostics.
+   - Confirm a throwing or reentrant slot cannot interrupt the recorded batch. Check that legacy stream readers can still extract compressed and uncompressed constituents.
 3. **Integration Test with Mock Drivers**:
-   - Create a test pipeline with 1 camera emitting RGB-D bundles, 1 legacy viewer, 1 legacy depth processor, and 1 RGB-D detector running concurrently. Verify zero dropped frames and matching timestamps across all modules.
+   - Create a test pipeline with 1 camera emitting RGB-D bundles, 1 legacy viewer, 1 legacy depth processor, and 1 RGB-D detector running concurrently. Verify zero dropped frames and matching timestamps across all modules. Run the same pipeline through the threaded bus and ZMQ router, then replay each log.
 
 ---
 
-## 8. Open Points & Discussion Topics
+## 8. Consumer Payload Contract & Alternatives
+
+The initial API delivers dictionaries. Standard bundle schemas define the shared consumer-facing keys, such as `color` and `depth` for `rgbd`, and `image` and `pose` for camera pose. Initial links retain the two-element syntax. The alternatives below record possible extensions.
 
 ### 8.1 Producer-Consumer Decoupling vs. Dictionary Key Naming
 In traditional single-channel OSGAR links:
@@ -560,7 +505,7 @@ With bundles, if the payload is passed as a raw dictionary `data = {'color': img
 
 ## 9. Recommended Next Steps
 
-With this analysis and architecture agreed upon, the implementation can proceed cleanly in incremental pull requests:
-1. **PR 1: Core Bus & Logger**: Implement `register_bundle`, `publish_bundle`, and unit tests in `bus.py` and `logger.py`.
-2. **PR 2: Replay Support**: Extend `LogBusHandler` and `replay.py` for bundle reconstruction.
-3. **PR 3: Driver Migration**: Update `RealSense` and/or `OakCamera` to use `publish_bundle`.
+1. **PR 1 — Threaded record/replay round trip**. Implement explicit registration, publication markers, threaded routing, and replay for inputs and outputs. Verify legacy stream extraction.
+2. **PR 2 — ZMQ parity**. Extend registration, publication acknowledgement, and receive paths. Test live delivery and replay of router-produced logs.
+
+3. **PR 3 — RealSense migration**. Adopt the RGB-D schema for RGB-enabled framesets. Follow with OAK once acquisition matching and sequence-stream compatibility are resolved.
