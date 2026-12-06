@@ -13,6 +13,8 @@ import zmq
 import osgar.lib.serialize
 import osgar.lib.config
 import osgar.logger
+from osgar.bundle import endpoint, projection, register_bundles, bundle_values, write_manifest, write_batch
+from osgar.lib.serialize import serialize, deserialize, compress
 
 ENDPOINT = "tcp://127.0.0.1:8882"
 ASSERT_QUEUE_DELAY = datetime.timedelta(seconds=.1)
@@ -95,6 +97,8 @@ class _Router:
         self.stopped = set()
         self.subscriptions = dict()
         self.stream_id = dict()
+        self.bundles = {}
+        self.bundle_subscriptions = {}
         self.listening = set()
         self.stopping = datetime.timedelta()
         self.no_output = set()
@@ -121,7 +125,7 @@ class _Router:
         nodes = set(bytes(node_name, "ascii") for node_name in nodes)
         for packet in self.receive(timeout=timeout):
             sender, action, *args = packet
-            assert action == b"register", (sender, action, args)
+            assert action in (b"register", b"register_bundles"), (sender, action, args)
             assert sender not in self.nodes             # we have not registered the node yet
             assert sender in nodes, (sender, nodes)     # it is one of the nodes we expect
             self.nodes[sender] = collections.deque()    # receiving queue
@@ -131,12 +135,18 @@ class _Router:
             module_config = self.config.get(node_name, {}) if self.config else {}
             config_out = module_config.get('out', [])
 
+            definitions = {}
+            if action == b'register_bundles':
+                definitions = deserialize(args[0])
+                args = args[1:]
+            outputs = []
             for name_and_type in args:
                 o, *suffix = name_and_type.split(b':')
                 suffix = suffix[0] if suffix else b''
                 
                 # Resolve overrides from configuration
                 o_str = str(o, 'ascii')
+                outputs.append(o_str)
                 config_suffix = None
                 for item in config_out:
                     if item == o_str:
@@ -161,16 +171,29 @@ class _Router:
                 else:
                     self.no_output.discard(idx)
                     self.compressed_output.discard(idx)
+            registry = {}
+            for name, members in register_bundles(outputs, registry, definitions):
+                full_name = f'{node_name}.{name}'
+                self.bundles[full_name.encode('ascii')] = members
+                write_manifest(self.logger, full_name, [f'{node_name}.{m}' for m in members])
             if self.nodes.keys() == nodes:
                 return
         raise RuntimeError("unexpected stop")
 
     def connect(self, link_from, link_to):
-        link_from = bytes(link_from, "ascii")
-        link_to = bytes(link_to, "ascii")
-        assert link_from in self.stream_id, (link_from, self.stream_id.keys())
-        receiver, channel = link_to.split(b".")
-        self.subscriptions.setdefault(link_from, []).append((receiver, channel))
+        source, selected = endpoint(link_from)
+        target, fields = endpoint(link_to)
+        source = source.encode('ascii')
+        receiver, channel = target.encode('ascii').split(b'.')
+        if source in self.bundles:
+            indexes, fields = projection(self.bundles[source], selected, fields)
+            self.bundle_subscriptions.setdefault(source, []).append(
+                (receiver, channel, indexes, [field.encode('ascii') for field in fields]))
+        elif selected is not None or fields is not None:
+            raise ValueError(f'Selectors require a bundle output: {link_from}')
+        else:
+            assert source in self.stream_id, (source, self.stream_id.keys())
+            self.subscriptions.setdefault(source, []).append((receiver, channel))
         g_logger.info(f"connect {link_from} -> {link_to}")
 
     def run(self, *, duration=datetime.timedelta.max):
@@ -241,6 +264,35 @@ class _Router:
             data = osgar.lib.serialize.compress(data)
         self.logger.write(stream_id, data, dt)
 
+        self._report_delay(sender, channel, dt)
+
+    def publish_bundle(self, sender, name, input_derived, *values):
+        source = sender + b'.' + name
+        members = self.bundles[source]
+        if len(values) != len(members):
+            raise ValueError(f'Wrong number of members for {source}')
+        sources = [sender + b'.' + member.encode('ascii') for member in members]
+        packets, suppressed = [], []
+        for member, link, raw in zip(members, sources, values):
+            stream_id = self.stream_id[link]
+            if stream_id in self.no_output:
+                raw = serialize(None)
+                suppressed.append(member)
+            elif stream_id in self.compressed_output:
+                raw = compress(raw)
+            packets.append((stream_id, raw))
+        dt = write_batch(self.logger, source.decode('ascii'), packets, suppressed, dt=self.now())
+        for link, raw in zip(sources, values):
+            for receiver, channel in self.subscriptions.get(link, ()):
+                self.send(receiver, b'listen', dt, channel, raw)
+        for receiver, channel, indexes, fields in self.bundle_subscriptions.get(source, ()):
+            payload = [part for field, index in zip(fields, indexes) for part in (field, values[index])]
+            self.send(receiver, b'bundle', dt, channel, *payload)
+        self.socket.send_multipart([sender, b'', b'publish', osgar.logger.format_timedelta(dt)])
+        if input_derived == b'1':
+            self._report_delay(sender, name, dt)
+
+    def _report_delay(self, sender, channel, dt):
         delay = dt - self.last_listen.get(sender, dt)
         if self.delays.get(sender, datetime.timedelta()) < delay:
             self.delays[sender] = delay
@@ -299,10 +351,15 @@ class _Bus:
         self.parse_listen_dt = osgar.logger.timedelta_parser()
         self.parse_publish_dt = osgar.logger.timedelta_parser()
 
-    def register(self, *outputs):
+    def register(self, *outputs, bundles=None):
+        self.bundles = {}
+        register_bundles([out.split(':')[0] for out in outputs], self.bundles, bundles)
         bytes_outputs = list(bytes(o, 'ascii') for o in outputs)
         with self.lock_publish:
-            self.sock_publish.send_multipart([b"register", *bytes_outputs])
+            if self.bundles:
+                self.sock_publish.send_multipart([b'register_bundles', serialize(self.bundles), *bytes_outputs])
+            else:
+                self.sock_publish.send_multipart([b'register', *bytes_outputs])
             resp = self.sock_publish.recv()
         assert resp == b'start'
 
@@ -312,10 +369,13 @@ class _Bus:
             action, dt, *args = self.sock_listen.recv_multipart()
         if action == b"quit":
             raise self._quit()
-        assert action == b"listen"
+        assert action in (b'listen', b'bundle')
         dt = self.parse_listen_dt(dt)
-        channel = str(args[0], 'ascii')
-        data = osgar.lib.serialize.deserialize(args[1])
+        channel = args[0].decode('ascii')
+        if action == b'bundle':
+            data = {field.decode('ascii'): deserialize(raw) for field, raw in zip(args[1::2], args[2::2])}
+        else:
+            data = deserialize(args[1])
         return dt, channel, data
 
     def publish(self, channel, data):
@@ -326,6 +386,15 @@ class _Bus:
         assert resp == b"publish"
         dt = self.parse_publish_dt(timestamp)
         return dt
+
+    def publish_bundle(self, name, data, *, input_derived=True):
+        values = [serialize(value) for value in bundle_values(self.bundles[name], data)]
+        with self.lock_publish:
+            self.sock_publish.send_multipart(
+                [b'publish_bundle', name.encode('ascii'), b'1' if input_derived else b'0', *values])
+            response, timestamp = self.sock_publish.recv_multipart()
+        assert response == b'publish'
+        return self.parse_publish_dt(timestamp)
 
     def request_stop(self):
         with self.lock_publish:

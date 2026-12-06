@@ -3,6 +3,7 @@
 """
 
 import math
+from datetime import timedelta
 
 import av
 import cv2
@@ -23,7 +24,14 @@ class AprilTag(Node):
         self.latest_only = config.get('latest_only', False)
         if not isinstance(self.latest_only, bool):
             raise ValueError('latest_only must be boolean')
-        bus.register('apriltags', 'targets')
+        self.bundle_results = config.get('bundle_results', False)
+        if not isinstance(self.bundle_results, bool):
+            raise ValueError('bundle_results must be boolean')
+        if self.bundle_results:
+            bus.register('apriltags', 'targets', 'image_time_us',
+                         bundles={'result': ['apriltags', 'image_time_us']})
+        else:
+            bus.register('apriltags', 'targets')
         self.images_dropped = 0
         self.processed_until = None
         if self.latest_only:
@@ -38,8 +46,8 @@ class AprilTag(Node):
         if markerCorners is None or markerIds is None:
             return [[], []]
         assert len(markerCorners) == len(markerIds), (markerCorners, markerIds)
-        return [[int(x[0]) for x in markerIds],
-                [[[int(a), int(b)] for a, b in x[0]] for x in markerCorners]]
+        return [[int(x) for x in markerIds.reshape(-1)],
+                [[[int(a), int(b)] for a, b in x.reshape(-1, 2)] for x in markerCorners]]
 
     def corners_to_dist(self, corners):
         center_x = sum([x for x, _ in corners])/4.0
@@ -56,7 +64,11 @@ class AprilTag(Node):
         tags = self.detect_april_tags(img)
         if self.verbose and tags[0]:
             print(self.time, tags, [self.corners_to_dist(c) for c in tags[1]])
-        self.publish('apriltags', tags)
+        if self.bundle_results:
+            image_time_us = self.time // timedelta(microseconds=1)
+            self.publish_bundle('result', {'apriltags': tags, 'image_time_us': image_time_us})
+        else:
+            self.publish('apriltags', tags)
         targets = [[self.corners_to_dist(c), self.corners_to_angle(c)] for c in tags[1]]
         self.publish('targets', targets)
         if self.latest_only:
@@ -79,6 +91,8 @@ class AprilTag(Node):
         self.process_and_publish(img)
 
     def on_video(self, data):
+        if self.bundle_results:
+            raise ValueError('AprilTag bundle_results requires JPEG input')
         stale = self.is_stale()
         try:
             packets = self.codec.parse(data)

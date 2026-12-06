@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "robot": {
+    "modules": {
+      "camera": {"driver": "examples.apriltag_bundle.demo:TagImage"},
+      "tag": {
+        "driver": "osgar.proc.apriltag:AprilTag",
+        "init": {"bundle_results": true}
+      },
+      "printer": {"driver": "examples.apriltag_bundle.demo:ResultPrinter"}
+    },
+    "links": [
+      ["camera.jpeg", "tag.jpeg"],
+      ["tag.result[apriltags,image_time_us]", "printer.result[detections,image_time_us]"]
+    ]
+  }
+}

@@ -269,10 +269,10 @@ For `:null`, the live runtime delivers the original value and the log stores `No
 For multi-process execution via ZMQ:
 1. **Registration Protocol**:
    `_Bus.register` transmits bundle manifests during initial handshake:
-   `sock.send_multipart([b"register", b"color", b"depth:gz", b"bundle:rgbd=color,depth"])`
+   A bundle-aware worker sends `register_bundles`, a serialized manifest, and the ordinary output declarations in one multipart request.
 2. **Publication Protocol**:
    `_Bus.publish_bundle` serializes components and sends a single multi-part frame:
-   `[b"publish_bundle", b"rgbd", b"color", raw_color, b"depth", raw_depth]`
+   `[b"publish_bundle", b"rgbd", b"1", raw_color, raw_depth]`. The flag indicates input-derived publishing. Member payloads follow manifest order.
 3. **Router Routing**:
    `_Router.publish_bundle`:
    - Computes single timestamp `dt`.
@@ -394,7 +394,9 @@ With the version 0 link syntax in section 4.3, the config selects the pair for e
 
 For version 0, the AprilTag detector copies the timestamp delivered by the bus with the image it accepts for processing. If the detector skips queued images, it keeps the timestamp of the image it actually processes. This timestamp comes from the input event in both live operation and replay. A camera hardware exposure timestamp would require separate support.
 
-The detector publishes a result bundle with `detections` and `image_time_us`. The latter carries the input timestamp as integer microseconds from the start of the log. The bus assigns the result bundle its own publication timestamp when detection finishes. A consumer can use `image_time_us` to associate the detections with the robot pose at the time of the input image.
+The detector publishes a `result` bundle with `apriltags` and `image_time_us`. A bundle link can rename `apriltags` to `detections` for the consumer. The latter carries the input timestamp as integer microseconds from the start of the log. The bus assigns the result bundle its own publication timestamp when detection finishes. A consumer can use `image_time_us` to associate the detections with the robot pose at the time of the input image.
+
+The [AprilTag demo](../examples/apriltag_bundle/README.md) enables this output with `bundle_results: true` and uses JPEG inputs, which have one complete image per bus message.
 
 **Design question.** Must every bundle field also be an independently subscribable stream? The current design does this for all members. For AprilTags, `detections` can map to the existing `apriltags` stream, while `image_time_us` is useful chiefly with its detections. One option is to keep version 0 uniform and register both fields as streams. Another is to let bundles carry small payload fields alongside stream-backed members. In that design, replay could restore `image_time_us` from the per-publication marker, and only stream-backed members would be independently subscribable. That would change R2 and the manifest schema.
 

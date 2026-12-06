@@ -2,12 +2,17 @@
 name = "osgar"
 version = "1.2.0"
 # Metadata still supplied by setup.py.
-dynamic = ["description", "readme", "authors", "urls", "classifiers", "scripts", "optional-dependencies"]
+dynamic = ["description", "readme", "authors", "urls", "classifiers", "scripts"]
 requires-python = ">=3.9"
 dependencies = [
     "msgpack>=1.0.0",
     "pyserial>=3.5",
 ]
+
+[project.optional-dependencies]
+tools = ["opencv-python>=3", "Pygame"]
+apriltag = ["opencv-python>=4.7", "numpy", "av>=15.1"]
+zmq = ["pyzmq"]
 
 [tool.black]
 line-length = 120
