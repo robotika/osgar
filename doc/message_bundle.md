@@ -396,7 +396,7 @@ For version 0, the AprilTag detector copies the timestamp delivered by the bus w
 
 The detector publishes a `result` bundle with `apriltags` and `image_time_us`. A bundle link can rename `apriltags` to `detections` for the consumer. The latter carries the input timestamp as integer microseconds from the start of the log. The bus assigns the result bundle its own publication timestamp when detection finishes. A consumer can use `image_time_us` to associate the detections with the robot pose at the time of the input image.
 
-The [AprilTag demo](../examples/apriltag_bundle/README.md) enables this output with `bundle_results: true` and uses JPEG inputs, which have one complete image per bus message.
+The AprilTag demo in `examples/apriltag_bundle/` enables this output with `bundle_results: true` and uses JPEG inputs, which have one complete image per bus message.
 
 **Design question.** Must every bundle field also be an independently subscribable stream? The current design does this for all members. For AprilTags, `detections` can map to the existing `apriltags` stream, while `image_time_us` is useful chiefly with its detections. One option is to keep version 0 uniform and register both fields as streams. Another is to let bundles carry small payload fields alongside stream-backed members. In that design, replay could restore `image_time_us` from the per-publication marker, and only stream-backed members would be independently subscribable. That would change R2 and the manifest schema.
 
