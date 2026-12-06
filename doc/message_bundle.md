@@ -368,6 +368,14 @@ Each processor uses the calibration for its selected pair. All three pair delive
 
 **Design question.** Where should the pair selection and field mapping be declared? The producer could expose named pair views of its capture bundle, or each consumer link could select and rename two fields from the three-image bundle. Either option needs to preserve the identity of the original publication when delivering the pairs.
 
+### 5.6 AprilTag Results with the Source Image Timestamp
+
+For version 0, the AprilTag detector copies the timestamp delivered by the bus with the image it accepts for processing. If the detector skips queued images, it keeps the timestamp of the image it actually processes. This timestamp comes from the input event in both live operation and replay. A camera hardware exposure timestamp would require separate support.
+
+The detector publishes a result bundle with `detections` and `image_time_us`. The latter carries the input timestamp as integer microseconds from the start of the log. The bus assigns the result bundle its own publication timestamp when detection finishes. A consumer can use `image_time_us` to associate the detections with the robot pose at the time of the input image.
+
+**Design question.** Must every bundle field also be an independently subscribable stream? The current design does this for all members. For AprilTags, `detections` can map to the existing `apriltags` stream, while `image_time_us` is useful chiefly with its detections. One option is to keep version 0 uniform and register both fields as streams. Another is to let bundles carry small payload fields alongside stream-backed members. In that design, replay could restore `image_time_us` from the per-publication marker, and only stream-backed members would be independently subscribable. That would change R2 and the manifest schema.
+
 ---
 
 ## 6. Detailed Implementation Handover Specification
