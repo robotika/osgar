@@ -15,7 +15,12 @@ from the start of the log, and the result's publication timestamp. The link
 renames `apriltags` to `detections` for the printer. Existing consumers can
 still subscribe to `tag.apriltags` directly.
 
-Enable this output with `bundle_results: true` on an AprilTag node that
-receives JPEGs. JPEG messages each carry one complete image. The HEVC decoder
-can buffer input across bus messages, so the timestamped bundle mode currently
-requires JPEG input.
+The AprilTag node publishes result bundles for both JPEG and HEVC inputs.
+For JPEG, the timestamp comes from the JPEG message. For HEVC, it comes from
+the bus message that makes the encoded packet available to the decoder and
+travels with the packet through decoder buffering and reordering. If the
+decoder returns a frame without a packet timestamp, the node uses the current
+input message's timestamp.
+
+Use `--force` when replaying the detector against older logs that recorded
+only the standalone `apriltags` output.

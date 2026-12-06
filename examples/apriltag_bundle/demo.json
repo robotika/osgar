@@ -4,8 +4,7 @@
     "modules": {
       "camera": {"driver": "examples.apriltag_bundle.demo:TagImage"},
       "tag": {
-        "driver": "osgar.proc.apriltag:AprilTag",
-        "init": {"bundle_results": true}
+        "driver": "osgar.proc.apriltag:AprilTag"
       },
       "printer": {"driver": "examples.apriltag_bundle.demo:ResultPrinter"}
     },
