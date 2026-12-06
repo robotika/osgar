@@ -196,6 +196,20 @@ Links in `config.json` remain standard two-element string arrays `[sender.output
 * **ObstacleDetector** links to `camera.depth` $\rightarrow$ receives only `depth_numpy_array`.
 * **AIDetector** links to `camera.rgbd` $\rightarrow$ receives the dictionary `{'color': ..., 'depth': ...}`.
 
+#### Version 0 bundle selection
+
+The producer registers an ordered list of output topics for each bundle. A link can select and rename members using bracketed lists on its two endpoints:
+
+```json
+["oak.camtripple[cameraA,cameraC]", "stereo.pair[left_image,right_image]"]
+```
+
+The source list selects fields in delivery order. The destination list names the matching fields by position. A bare bundle source selects all members in registration order. A bare destination keeps the selected source names. Existing individual stream links retain their current behavior.
+
+Resolve each link once during setup. For a bundle registered as `[cameraA, cameraB, cameraC]`, this link stores source indexes `(0, 2)` and destination names `("left_image", "right_image")`. Reject unknown or empty selections, mismatched list lengths, duplicate destination names, and selectors on ordinary stream sources. Allow whitespace around names and commas.
+
+At delivery time, select the values from the same publication by index and construct one dictionary with the destination names. The receiver's `on_pair(data)` can read `data['left_image']` and `data['right_image']`. The projection preserves the publication timestamp and reuses the payload values. Live routing and replay use the same mapping, and the log retains the original member streams.
+
 ---
 
 ### 4.4 Consumer Node Handling
@@ -366,7 +380,15 @@ Run three instances of the same stereo processor, each configured for a differen
 
 Each processor uses the calibration for its selected pair. All three pair deliveries derive from the same capture and retain its bundle timestamp during live operation and replay. Log each source image once, even though each image is used by two processors.
 
-**Design question.** Where should the pair selection and field mapping be declared? The producer could expose named pair views of its capture bundle, or each consumer link could select and rename two fields from the three-image bundle. Either option needs to preserve the identity of the original publication when delivering the pairs.
+With the version 0 link syntax in section 4.3, the config selects the pair for each processor:
+
+```json
+[
+  ["oak.camtripple[cameraA,cameraB]", "stereo_5cm.pair[left_image,right_image]"],
+  ["oak.camtripple[cameraB,cameraC]", "stereo_10cm.pair[left_image,right_image]"],
+  ["oak.camtripple[cameraA,cameraC]", "stereo_15cm.pair[left_image,right_image]"]
+]
+```
 
 ### 5.6 AprilTag Results with the Source Image Timestamp
 
@@ -469,7 +491,9 @@ Use the batch decoder in strict replay and both `--force` paths. Resolve recordi
 
 ## 8. Consumer Payload Contract & Alternatives
 
-The initial API delivers dictionaries. Standard bundle schemas define the shared consumer-facing keys, such as `color` and `depth` for `rgbd`, and `image` and `pose` for camera pose. Initial links retain the two-element syntax. The alternatives below record possible extensions.
+Version 0 uses ordered producer topics and bracketed field selection and renaming within the existing two-element link syntax. Receivers get dictionaries keyed by the destination names. See section 4.3 for the selected syntax and section 5.5 for the three stereo links.
+
+The AprilTag use case leaves one payload question open. Should a future version allow fields such as `image_time_us` to exist only inside the bundle? Version 0 keeps all members stream-backed. Section 5.6 describes the effect of bundle-only fields on logging and replay.
 
 ### 8.1 Producer-Consumer Decoupling vs. Dictionary Key Naming
 In traditional single-channel OSGAR links:
@@ -480,7 +504,7 @@ The link handles renaming: the producer calls its output `color`, but the consum
 
 With bundles, if the payload is passed as a raw dictionary `data = {'color': img, 'depth': d}`, a consumer accessing `data['color']` becomes tightly coupled to the producer's chosen dictionary keys. If another driver names its output `{'image': img, 'depth': d}` or `{'rgb': img, 'depth': d}`, the consumer breaks with a `KeyError`.
 
-#### Candidate Solutions for Community / User Discussion:
+#### Other approaches considered
 
 1. **Option A: Positional Unpacking via `Bundle` Container (Pythonic & Decoupled)**
    The bus delivers a lightweight `Bundle` object that inherits from `tuple` (ordered according to the bundle's registration order) while still allowing dictionary/attribute access:
