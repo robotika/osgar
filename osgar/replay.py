@@ -10,6 +10,7 @@ from ast import literal_eval
 from datetime import timedelta
 
 from osgar import logger
+from osgar.bundle_replay import BundleReplay, read_header
 from osgar.logger import LogReader, LogWriter
 from osgar.lib.config import config_load, get_class_by_name
 from osgar.bus import LogBusHandler, LogBusHandlerInputsOnly, LogBusHandlerInputsReaderOutputsWriter
@@ -43,44 +44,32 @@ def replay(args, application=None):
     assert module in config['robot']['modules'], (module, list(config['robot']['modules'].keys()))
     module_config = config['robot']['modules'][module]
 
-    inputs = {}
-    for edge_from, edge_to in config['robot']['links']:
-        if edge_to.split('.')[0] == module:
-            if edge_from not in names:
-                g_logger.warning('Missing name: %s' % edge_from)
-                names.append(edge_from)
-            inputs[1 + names.index(edge_from)] = edge_to.split('.')[1]
-
-    outputs = {i + 1: out.split('.')[1] for i, out in enumerate(names) if out.startswith(f"{module}.")}
-    lifecycle_stream = '_system.shutdown_' + module
-    if lifecycle_stream in names:
-        inputs[1 + names.index(lifecycle_stream)] = 'shutdown'
+    with LogReader(args.logfile) as reader:
+        manifests = read_header(reader)
+    plan = BundleReplay(names, manifests, module, config['robot']['links'], strict=not args.force)
     if args.debug:
-        print("inputs:")
-        for i, name in sorted(inputs.items()):
-            print(f" {i:2d} {name}")
-        print("outputs:")
-        for i, name in sorted(outputs.items()):
-            print(f" {i:2d} {name}")
+        print("inputs:", plan.inputs)
+        print("outputs:", plan.outputs)
 
     if args.ignore is not None:
         for name in args.ignore:
-            assert name in outputs.values(), (name, outputs)
+            assert name in plan.outputs.values(), (name, plan.outputs)
 
-    duration = args.duration
-    if args.force:
-        reader = LogReader(args.logfile, only_stream_id=inputs.keys(), clip_end_time_sec=duration)
-        if args.output is None:
-            bus = LogBusHandlerInputsOnly(reader, inputs=inputs)
-        else:
-            writer = LogWriter(filename=args.output, note=str(sys.argv), dt=timedelta(0))  # new command line
-            writer.write(0, bytes(str(config), 'ascii'), dt=timedelta(0))  # original config
-            bus = LogBusHandlerInputsReaderOutputsWriter(reader, inputs=inputs, writer=writer,
-                                                         outputs=outputs, module_name=module)
+    reader = LogReader(args.logfile)
+    events = plan.events(reader, args.duration)
+    if not args.force:
+        recorded = {name.split('.', 1)[1]: fields for name, fields in plan.members.items()
+                    if name.startswith(module + '.')}
+        bus = LogBusHandler(reader, plan.inputs, plan.outputs, ignore_streams=args.ignore,
+                            events=events, recorded_bundles=recorded)
+    elif args.output is None:
+        bus = LogBusHandlerInputsOnly(reader, plan.inputs, events=events)
     else:
-        streams = list(inputs.keys()) + list(outputs.keys())
-        reader = LogReader(args.logfile, only_stream_id=streams, clip_end_time_sec=duration)
-        bus = LogBusHandler(reader, inputs, outputs, ignore_streams=args.ignore)
+        writer = LogWriter(filename=args.output, note=str(sys.argv), dt=timedelta(0))
+        writer.write(0, bytes(str(config), 'ascii'), dt=timedelta(0))
+        bus = LogBusHandlerInputsReaderOutputsWriter(reader, plan.inputs, writer,
+                                                     plan.outputs, module, events=events)
+        bus.output_bus.config_out = module_config.get('out', [])
 
     driver_name = module_config['driver']
     module_class = get_class_by_name(driver_name)

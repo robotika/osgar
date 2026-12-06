@@ -16,7 +16,9 @@ class AprilTagTest(unittest.TestCase):
         node.detect_april_tags = MagicMock(return_value=[[], []])
         node.codec = MagicMock()
         frame = MagicMock()
-        node.codec.parse.return_value = ['packet']
+        frame.pts = None
+        packet = MagicMock()
+        node.codec.parse.return_value = [packet]
         node.codec.decode.return_value = [frame]
 
         with patch('osgar.proc.apriltag.cv2.imdecode') as imdecode:
@@ -29,7 +31,7 @@ class AprilTagTest(unittest.TestCase):
             node.on_jpeg(b'queued jpeg')
             node.on_video(b'queued video')
             imdecode.assert_called_once()
-            node.codec.decode.assert_called_once_with('packet')
+            node.codec.decode.assert_called_once_with(packet)
             frame.to_ndarray.assert_not_called()
             node.detect_april_tags.assert_called_once()
 
@@ -42,6 +44,29 @@ class AprilTagTest(unittest.TestCase):
             [entry for entry in bus.publish.call_args_list if entry.args[0] == 'images_dropped'],
             [call('images_dropped', count) for count in (0, 1, 2, 2)],
         )
+
+    def test_video_bundle_preserves_packet_time_across_decoder_delay(self):
+        bus = MagicMock()
+        node = AprilTag({}, bus)
+        node.detect_april_tags = MagicMock(return_value=[[], []])
+        first_packet, next_packet, frame = MagicMock(), MagicMock(), MagicMock()
+        node.codec = MagicMock()
+        node.codec.parse.side_effect = [[first_packet], [next_packet]]
+
+        def decode(packet):
+            if packet is first_packet:
+                return []
+            frame.pts = first_packet.pts
+            return [frame]
+
+        node.codec.decode.side_effect = decode
+        node.time = timedelta(seconds=1, microseconds=123)
+        node.on_video(b'first')
+        bus.publish_bundle.assert_not_called()
+        node.time = timedelta(seconds=2)
+        node.on_video(b'next')
+        bus.publish_bundle.assert_called_once_with(
+            'result', {'apriltags': [[], []], 'image_time_us': 1_000_123}, input_derived=True)
 
     def test_detect_april_tags(self):
         config = {}

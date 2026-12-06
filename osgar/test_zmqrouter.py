@@ -62,6 +62,22 @@ class Sleeper:
         pass
 
 
+class BundlePublisher(Noop):
+    def __init__(self, config, bus):
+        self.bus = bus
+        bus.register('a', 'b:gz', 'c', bundles={'triplet': ['a', 'b', 'c']})
+
+    def start(self):
+        self.bus.publish_bundle('triplet', {'a': b'A', 'b': b'B', 'c': b'C'})
+
+
+class BundleSubscriber(Noop):
+    def start(self):
+        timestamp, channel, data = self.bus.listen()
+        assert channel == 'pair', channel
+        self.bus.publish('output', [data['left'], data['right']])
+
+
 class Listener:
     def __init__(self, config, bus):
         self.bus = bus
@@ -157,6 +173,21 @@ class Test(unittest.TestCase):
 
     def test_threads(self):
         main()
+
+    def test_bundle_projection(self):
+        config = {'version': 2, 'robot': {
+            'modules': {
+                'oak': {'driver': 'osgar.test_zmqrouter:BundlePublisher'},
+                'stereo': {'driver': 'osgar.test_zmqrouter:BundleSubscriber'},
+            },
+            'links': [['oak.triplet[c,a]', 'stereo.pair[left,right]']],
+        }}
+        filename = self.tempdir / 'bundle.log'
+        record(config, log_filename=str(filename), duration_sec=2)
+        stream_id = osgar.logger.lookup_stream_id(filename, 'stereo.output')
+        with osgar.logger.LogReader(filename, only_stream_id=stream_id) as reader:
+            data = [osgar.lib.serialize.deserialize(raw) for _, _, raw in reader]
+        self.assertEqual(data, [[b'C', b'A']])
 
     def test_noop(self):
         config = {

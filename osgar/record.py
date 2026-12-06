@@ -14,6 +14,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from osgar.logger import LogWriter
 from osgar.lib.config import config_load, get_class_by_name
+from osgar.bundle import endpoint
 from osgar.bus import Bus
 
 g_logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ class Recorder:
             if callable(getattr(module, 'on_shutdown', None))
         }
         for sender, receiver in config['links']:
-            name, channel = receiver.split('.')
+            name, channel = endpoint(receiver)[0].split('.')
             if channel == 'shutdown' and name in self.shutdown_callbacks:
                 raise ValueError('shutdown is a reserved system input')
             self.bus.connect(sender, receiver, self.modules)
