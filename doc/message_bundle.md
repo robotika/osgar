@@ -352,6 +352,22 @@ It is critical to distinguish between coordinate frames:
    * **NOT included in the camera bundle**: Originates from platform odometry/wheel encoders/IMU at its own update rate.
    * Consumers requiring global coordinates (e.g. artifact mapping) subscribe to both `camera.camera` (for `camera_to_robot`) and `platform.pose3d` (for `robot_to_world`).
 
+### 5.5 Synchronized OAK Cameras with Three Stereo Baselines
+
+A Luxonis OAK rig has three cameras mounted along a line. The driver publishes their synchronized images once as a single capture bundle with the fields `cameraA`, `cameraB`, and `cameraC`, ordered from left to right. Cameras A and B are 5 cm apart, cameras B and C are 10 cm apart, and the two outer cameras form a 15 cm baseline.
+
+Run three instances of the same stereo processor, each configured for a different pair. Every instance receives one atomic dictionary with the fields `left_image` and `right_image`. These names refer to the positions within the selected pair.
+
+| Stereo baseline | Source field for `left_image` | Source field for `right_image` |
+| --- | --- | --- |
+| 5 cm | `cameraA` | `cameraB` |
+| 10 cm | `cameraB` | `cameraC` |
+| 15 cm | `cameraA` | `cameraC` |
+
+Each processor uses the calibration for its selected pair. All three pair deliveries derive from the same capture and retain its bundle timestamp during live operation and replay. Log each source image once, even though each image is used by two processors.
+
+**Design question.** Where should the pair selection and field mapping be declared? The producer could expose named pair views of its capture bundle, or each consumer link could select and rename two fields from the three-image bundle. Either option needs to preserve the identity of the original publication when delivering the pairs.
+
 ---
 
 ## 6. Detailed Implementation Handover Specification
