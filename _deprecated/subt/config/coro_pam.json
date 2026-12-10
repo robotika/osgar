@@ -111,7 +111,7 @@
       },
       "rosmsg": {
           "driver": "rosmsg",
-          "in": ["raw", "desired_speed_3d", "tick", "stdout"],
+          "in": ["slot_raw", "desired_speed_3d", "tick", "stdout"],
           "out": ["sim_time_sec", "cmd"],
           "init": {
             "downsample": 2

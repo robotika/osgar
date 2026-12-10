@@ -52,14 +52,14 @@ class SerialLoop:
                     self.bus.publish('raw', data)
                 self.count_msg += 1
 
-    def on_raw(self, data):
+    def slot_raw(self, timestamp, data):
         self.loop_raw_data = data
 
     def run_output(self):
         try:
             while True:
-                __, __, data = self.bus.listen()
-                self.on_raw(data)
+                dt, __, data = self.bus.listen()
+                self.slot_raw(dt, data)
         except BusShutdownException:
             pass
 

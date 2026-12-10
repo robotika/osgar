@@ -60,7 +60,7 @@
       },
       "rosmsg": {
           "driver": "rosmsg",
-          "in": ["raw", "desired_speed", "tick", "stdout"],
+          "in": ["slot_raw", "desired_speed", "tick", "stdout"],
           "out": ["sim_time_sec", "cmd"],
           "init": {
           }
