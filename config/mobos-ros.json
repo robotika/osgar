@@ -37,7 +37,7 @@
       },
       "rosmsg": {
           "driver": "rosmsg",
-          "in": ["slot_raw", "desired_speed", "tick", "stdout", "request_origin"],
+          "in": ["raw", "desired_speed", "tick", "stdout", "request_origin"],
           "out": ["rot", "acc", "scan", "image", "pose2d", "sim_time_sec", "cmd", "origin"],
           "init": {
             "downsample": 1
@@ -97,7 +97,7 @@
 	      ["estop.raw", "estop_serial.raw"],
 	      ["estop.emergency_stop", "app.emergency_stop"],
               ["rosmsg.scan", "app.scan"],
-              ["receiver.raw", "rosmsg.slot_raw"],
+              ["receiver.raw", "rosmsg.raw"],
               ["rosmsg.cmd", "transmitter.raw"],
     	      ["lora_serial.raw", "lora.raw"],
               ["lora.raw", "lora_serial.raw"],

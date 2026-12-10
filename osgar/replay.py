@@ -49,7 +49,8 @@ def replay(args, application=None):
             if edge_from not in names:
                 g_logger.warning('Missing name: %s' % edge_from)
                 names.append(edge_from)
-            inputs[1 + names.index(edge_from)] = edge_to.split('.')[1]
+            # Older logs embed destination names from synchronous callback links.
+            inputs[1 + names.index(edge_from)] = edge_to.split('.')[1].removeprefix('slot_')
 
     outputs = {i + 1: out.split('.')[1] for i, out in enumerate(names) if out.startswith(f"{module}.")}
     lifecycle_stream = '_system.shutdown_' + module
@@ -89,7 +90,6 @@ def replay(args, application=None):
     if env is not None:
         module_config_init['env'] = env
     module_instance = module_class(module_config_init, bus=bus)
-    bus.node = module_instance # needed for slots
     return module_instance
 
 
