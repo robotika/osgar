@@ -3,10 +3,12 @@ import tempfile
 import os
 import sys
 from ast import literal_eval
+from types import SimpleNamespace
 
 from osgar.logger import LogWriter, LogReader
 from osgar.replay import replay
 from osgar.lib.config import config_load
+from osgar.lib.serialize import serialize
 
 
 class DummyDriver:
@@ -59,6 +61,24 @@ class ReplayTest(unittest.TestCase):
         with open(path, 'w') as f:
             json.dump(config, f)
         return path
+
+    def test_legacy_slot_link_replays_as_queued_input(self):
+        config = {'robot': {
+            'modules': {'dummy': {'driver': 'osgar.test_replay:DummyDriver'}},
+            'links': [['source.raw', 'dummy.slot_raw']],
+        }}
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, 'legacy.log')
+            with LogWriter(filename=filename, note='legacy slot') as log:
+                log.write(0, repr(config).encode('ascii'))
+                stream = log.register('source.raw')
+                timestamp = log.write(stream, serialize(b'payload'))
+            for force in (False, True):
+                args = SimpleNamespace(logfile=filename, module='dummy', config=None,
+                                       debug=False, ignore=None, force=force, duration=None, output=None)
+                node = replay(args)
+                with node.bus.reader:
+                    self.assertEqual(node.bus.listen(), (timestamp, 'raw', b'payload'))
 
     def test_replay_default_config(self):
         config = {

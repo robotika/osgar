@@ -44,10 +44,12 @@ class Bus:
     def handle(self, name):
         return self.handles.setdefault(name, _BusHandler(self.logger, name, self.stop_requested))
 
-    def connect(self, sender, receiver, modules=None):
+    def connect(self, sender, receiver):
         sender, output = sender.split('.')
         receiver, input = receiver.split('.')
-        self.handles[sender].connect(output, self.handles[receiver], input, modules)
+        if input.startswith('slot_'):
+            raise ValueError(f'Use {receiver}.{input.removeprefix("slot_")} for a queued input')
+        self.handles[sender].connect(output, self.handles[receiver], input)
 
     def delays(self):
         for name, handle in self.handles.items():
@@ -77,7 +79,6 @@ class _BusHandler:
         self.queue = Queue()
         self.name = name
         self.out = {}
-        self.slots = {}
         self.stream_id = {}
         self.finished = threading.Event()
         self.closed = False
@@ -119,19 +120,13 @@ class _BusHandler:
                 self.no_output.discard(idx)
                 self.compressed_output.discard(idx)
             self.out[o] = []
-            self.slots[o] = []
 
-    def connect(self, output, receiver, input, modules):
+    def connect(self, output, receiver, input):
         if output not in self.out:
             #raise RuntimeError(f"'{self.name}' does not have '{output}' as output.")
             print(f"'{self.name}' does not have '{output}' as output.")
             return  # TODO parametrize by -F (force) or --ignore-missing_inputs??
-        if input.startswith('slot_'):
-            assert modules is not None
-            assert receiver.name in modules
-            self.slots[output].append(getattr(modules[receiver.name], input))
-        else:
-            self.out[output].append((receiver.queue, input))
+        self.out[output].append((receiver.queue, input))
 
     def publish(self, channel, data, *, input_derived=True):
         """Publish data. Use input_derived=False for independent acquisitions."""
@@ -169,8 +164,6 @@ class _BusHandler:
 
             for queue, input_channel in self.out[channel]:
                 queue.put((timestamp, input_channel, data))
-            for slot in self.slots.get(channel, []):
-                slot(timestamp, data)
         return timestamp
 
     def listen(self):
@@ -229,34 +222,21 @@ class LogBusHandler:
         return not self.finished.is_set()
 
     def listen(self):
-        while True:
-            if self.finished.is_set():
-                raise BusShutdownException
-            if len(self.buffer_queue) == 0:
-                dt, stream_id, bytes_data = self._read_next()
-            else:
-                dt, stream_id, bytes_data = self.buffer_queue.popleft()
-            if stream_id not in self.inputs:
-                error = f"unexpected input (stream {stream_id}, known inputs {list(self.inputs.keys())})"
-                raise RuntimeError(error)
-            channel = self.inputs[stream_id]
-            data = deserialize(bytes_data)
-            if channel.startswith("slot_"):
-                getattr(self.node, channel)(dt, data)
-            else:
-                break
-        return dt, channel, data
+        if self.finished.is_set():
+            raise BusShutdownException
+        if self.buffer_queue:
+            dt, stream_id, bytes_data = self.buffer_queue.popleft()
+        else:
+            dt, stream_id, bytes_data = self._read_next()
+        if stream_id not in self.inputs:
+            raise RuntimeError(f"unexpected input (stream {stream_id}, known inputs {list(self.inputs)})")
+        return dt, self.inputs[stream_id], deserialize(bytes_data)
 
     def publish(self, channel, data, *, input_derived=True):
         assert channel in self.outputs.values(), (channel, tuple(self.outputs.values()))
         dt, stream_id, bytes_data = self._read_next()
         while stream_id not in self.outputs:
-            input_name = self.inputs[stream_id]
-            if input_name.startswith("slot_"):
-                data = deserialize(bytes_data)
-                getattr(self.node, input_name)(dt, data)
-            else:
-                self.buffer_queue.append((dt, stream_id, bytes_data))
+            self.buffer_queue.append((dt, stream_id, bytes_data))
             dt, stream_id, bytes_data = self._read_next()
         assert channel == self.outputs[stream_id], (channel, self.outputs[stream_id], dt)  # wrong channel
         if len(self.buffer_queue) > 0:
@@ -305,8 +285,6 @@ class LogBusHandlerInputsOnly:
         self.time = dt
         channel = self.inputs[stream_id]
         data = deserialize(bytes_data)
-        if channel.startswith("slot_"):
-            channel = channel[len('slot_'):]  # workaround for non-slot run
         return dt, channel, data
 
     def publish(self, channel, data, *, input_derived=True):
