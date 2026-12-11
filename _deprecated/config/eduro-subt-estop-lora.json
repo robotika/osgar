@@ -31,20 +31,19 @@
       },
       "eduro": {
           "driver": "osgar.platforms.eduro:Eduro",
-          "in": ["can", "desired_speed"],
+          "in": ["slot_can", "slot_desired_speed"],
           "out": ["can", "encoders", "emergency_stop", "pose2d", "buttons", "voltage"],
           "init": {}
       },
       "can": {
           "driver": "can",
-          "in": ["raw", "can"],
+          "in": ["slot_raw", "slot_can"],
           "out": ["can", "raw"],
           "init": {"speed": "250k", "canopen":true}
       },
       "serial": {
-          "shutdown_after": ["can"],
           "driver": "serial",
-          "in": ["raw"],
+          "in": ["slot_raw"],
           "out": ["raw"],
           "init": {"port": "/dev/ttyS0", "speed": 115200,
                    "rtscts":true, "reset":true}
@@ -61,6 +60,18 @@
           "out": ["raw"],
           "init": {"host": "192.168.1.52", "port": 2111, "timeout": 0.5}
       },
+      "slope_lidar": {
+          "driver": "lidar",
+          "in": ["raw"],
+          "out": ["raw", "scan"],
+          "init": {"sleep": 0.1, "mask": [30, -30], "blind_zone": 10}
+      },
+      "slope_lidar_tcp": {
+          "driver": "tcp",
+          "in": ["raw"],
+          "out": ["raw"],
+          "init": {"host": "192.168.2.71", "port": 2111, "timeout": 0.5}
+      },
       "camera": {
           "driver": "http",
           "in": [],
@@ -75,9 +86,7 @@
           "driver": "imu",
           "in": ["raw"],
           "out": ["orientation", "rotation"],
-          "init": {
-              "offset": [0, -420, 23]
-          }
+          "init": {}
       },
       "imu_serial": {
           "driver": "serial",
@@ -108,24 +117,18 @@
           "in": ["raw"],
           "out": ["raw"],
           "init": {"port": "/dev/lora", "speed": 115200}
-      },
-      "wifi": {
-          "driver": "subt.wifisignal:WifiSignal",
-          "in": [],
-          "out": ["wifiscan"],
-          "init": {
-            "sleep": 1.0
-          }
       }
     },
-    "links": [["serial.raw", "can.raw"],
-              ["can.raw", "serial.raw"],
-              ["eduro.can", "can.can"],
-              ["can.can", "eduro.can"],
+    "links": [["serial.raw", "can.slot_raw"], 
+              ["can.raw", "serial.slot_raw"],
+              ["eduro.can", "can.slot_can"],
+              ["can.can", "eduro.slot_can"],
               ["eduro.encoders", "app.encoders"],
-              ["app.desired_speed", "eduro.desired_speed"],
+              ["app.desired_speed", "eduro.slot_desired_speed"],
               ["lidar_tcp.raw", "lidar.raw"], 
               ["lidar.raw", "lidar_tcp.raw"],
+              ["slope_lidar_tcp.raw", "slope_lidar.raw"], 
+              ["slope_lidar.raw", "slope_lidar_tcp.raw"],
               ["lidar.scan", "app.scan"],
               ["eduro.emergency_stop", "app.emergency_stop"],
               ["eduro.pose2d", "app.pose2d"],
@@ -144,7 +147,6 @@
               ["lora.raw", "lora_serial.raw"],
               ["app.pose2d", "lora.pose2d"],
               ["lora.cmd", "app.cmd"],
-              ["app.artf_xyz", "lora.artf"],
-              ["wifi.wifiscan", "detector.wifiscan"]]
+              ["app.artf_xyz", "lora.artf"]]
   }
 }

@@ -4,8 +4,7 @@
     "modules": {
       "app": {
           "driver": "application",
-          "in": ["encoders", "scan", "scan_back", "emergency_stop", "pose2d", "buttons", "voltage", "rot",
-                 "bumpers_front", "bumpers_rear"],
+          "in": ["encoders", "scan", "scan_back", "emergency_stop", "pose2d", "buttons", "voltage", "rot"],
           "out": ["desired_speed", "pose2d", "artf_xyz", "pose3d"],
           "init": {
             "symmetric": true,
@@ -13,8 +12,7 @@
             "max_speed": 0.5,
             "virtual_bumper_sec": 10.0,
             "virtual_bumper_radius": 0.5,
-            "scan_subsample": 3,
-            "safety_turning_coeff": 0.6
+            "scan_subsample": 3
           }
       },
       "detector": {
@@ -33,9 +31,9 @@
             "path": "call_base_x2l.txt"
           }
       },
-        "kloubak": {
+      "kloubak": {
           "driver": "osgar.platforms.kloubak:RobotKloubak",
-          "in": ["can", "desired_speed"],
+          "in": ["slot_can", "slot_desired_speed"],
           "out": ["can", "encoders", "emergency_stop", "pose2d",
                   "bumpers_front", "bumpers_rear",
                   "downdrops_front", "downdrops_rear",
@@ -51,16 +49,16 @@
             "ad_range2": -5840,
             "max_joint_angle_deg": 42
           }
-      },        
+      },          
       "can": {
           "driver": "can",
-          "in": ["raw", "can"],
+          "in": ["slot_raw", "slot_can"],
           "out": ["can", "raw"],
           "init": {"speed": "500k", "canopen":false}
       },
       "serial": {
           "driver": "serial",
-          "in": ["raw"],
+          "in": ["slot_raw"],
           "out": ["raw"],
           "init": {"port": "/dev/ttyS0", "speed": 115200,
                    "rtscts":true, "reset":true}
@@ -145,6 +143,18 @@
           "out": ["raw"],
           "init": {"port": "/dev/lora", "speed": 115200}
       },
+      "rs": {
+          "driver": "realsense",
+          "in": ["trigger"],
+          "out": ["pose2d"],
+          "init": {}
+      },
+      "timer": {
+          "driver": "timer",
+          "in": [],
+          "out": ["tick"],
+          "init": {"sleep": 0.1}
+      },
       "wifi": {
           "driver": "subt.wifisignal:WifiSignal",
           "in": [],
@@ -153,47 +163,36 @@
             "sleep": 1.0
           }
       },
-      "receiver": {
-          "driver": "zeromq",
-          "in": [],
+      "gas_detector": {
+          "driver": "osgar.drivers.gas_detector:MeasureCO2",
+          "in": ["raw"],
+          "out": ["raw", "co2"],
+          "init": {
+            "sleep": 0.5
+          }
+      },
+      "gas_serial": {
+          "driver": "serial",
+          "in": ["raw"],
           "out": ["raw"],
-          "init": {
-            "mode": "PULL",
-            "timeout":0.5,
-            "endpoint": "tcp://k3jetson.local:5555"
-          }
-      },
-      "rosmsg": {
-          "driver": "rosmsg",
-          "in": ["raw", "desired_speed", "tick", "stdout", "request_origin"],
-          "out": ["rot", "acc", "scan", "image", "pose2d", "sim_time_sec", "cmd", "origin"],
-          "init": {
-            "downsample": 1
-          }
-      },
-      "scan_mixer": {
-	      "driver": "subt.scan_mixer:ScanMixer",
-	      "in": ["scan", "rs_scan", "slope_scan"],
-	      "out": ["scan"],
-	      "init":{}
+          "init": {"port": "/dev/gas_detector", "speed": 115200}
       }
-	      
     },
-    "links": [["serial.raw", "can.raw"],
-              ["can.raw", "serial.raw"],
-              ["kloubak.can", "can.can"],
-              ["can.can", "kloubak.can"],
-              ["app.desired_speed", "kloubak.desired_speed"],
+    "links": [["serial.raw", "can.slot_raw"],
+              ["can.raw", "serial.slot_raw"],
+              ["kloubak.can", "can.slot_can"],
+              ["can.can", "kloubak.slot_can"],
+              ["app.desired_speed", "kloubak.slot_desired_speed"],
               ["kloubak.pose2d", "app.pose2d"],
               ["lidar_tcp.raw", "lidar.raw"], 
               ["lidar.raw", "lidar_tcp.raw"],
               ["lidar_back_tcp.raw", "lidar_back.raw"],
               ["lidar_back.raw", "lidar_back_tcp.raw"],
-              ["scan_mixer.scan", "app.scan"],
+              ["lidar.scan", "app.scan"],
               ["lidar_back.scan", "app.scan_back"],
               ["kloubak.emergency_stop", "app.emergency_stop"],
               ["imu_serial.raw", "imu.raw"],
-              ["rosmsg.t265_rot", "app.rot"],
+              ["imu.rotation", "app.rot"],
               ["estop_serial.raw", "estop.raw"],
               ["estop.raw", "estop_serial.raw"],
               ["estop.emergency_stop", "app.emergency_stop"],
@@ -205,13 +204,12 @@
               ["lora.raw", "lora_serial.raw"],
               ["app.pose2d", "lora.pose2d"],
               ["lora.cmd", "app.cmd"],
-              ["app.artf_xyz", "lora.artf"],
+              ["timer.tick", "rs.trigger"],
+              ["kloubak.bumpers_front", "app.bumpers_front"],
               ["kloubak.bumpers_rear", "app.bumpers_rear"],
               ["kloubak.joint_angle", "app.joint_angle"],
-              ["receiver.raw", "rosmsg.raw"],
-              ["rosmsg.scan", "scan_mixer.rs_scan"],
-              ["lidar.scan", "scan_mixer.scan"]
-
+              ["gas_serial.raw", "gas_detector.raw"],
+              ["gas_detector.raw", "gas_serial.raw"]
       ]
   }
 }

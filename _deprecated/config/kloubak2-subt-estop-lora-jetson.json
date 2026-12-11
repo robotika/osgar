@@ -15,6 +15,7 @@
             "virtual_bumper_radius": 0.5,
             "scan_subsample": 3,
             "safety_turning_coeff": 0.6,
+            "virtual_world": true,
             "direction_adherence": 45,
             "obstacle_influence": 0.4,
             "min_safe_dist": 1.1,
@@ -25,31 +26,15 @@
             }
           }
       },
-      "detector": {
-          "driver": "subt.artifacts:ArtifactDetector",
-          "in": ["image", "scan"],
-          "out": ["artf", "dropped"],
-          "init": {
-            "virtual_world": false
-          }
-      },
-      "reporter": {
-          "driver": "subt.artifacts:ArtifactReporter",
-          "in": ["artf_xyz"],
-          "out": [],
-          "init": {
-            "path": "call_base_x2l.txt"
-          }
-      },
       "kloubak": {
           "driver": "osgar.platforms.kloubak:RobotKloubak",
-          "in": ["can", "desired_speed"],
+          "in": ["slot_can", "slot_desired_speed"],
           "out": ["can", "encoders", "emergency_stop", "pose2d",
                   "bumpers_front", "bumpers_rear",
                   "downdrops_front", "downdrops_rear",
                   "joint_angle"],
           "init": {
-            "drive_mode": "FRONT",
+            "drive_mode": "ALL",
             "wheel_distance": 0.496,
             "center_axle_distance": 0.348,
             "ad_center": 531,
@@ -60,13 +45,13 @@
       },          
       "can": {
           "driver": "can",
-          "in": ["raw", "can"],
+          "in": ["slot_raw", "slot_can"],
           "out": ["can", "raw"],
           "init": {"speed": "500k", "canopen":false}
       },
       "serial": {
           "driver": "serial",
-          "in": ["raw"],
+          "in": ["slot_raw"],
           "out": ["raw"],
           "init": {"port": "/dev/ttyS0", "speed": 115200,
                    "rtscts":true, "reset":true}
@@ -93,14 +78,14 @@
           "driver": "tcp",
           "in": ["raw"],
           "out": ["raw"],
-          "init": {"host": "192.168.1.82", "port": 2111, "timeout": 0.5}
+          "init": {"host": "192.168.0.82", "port": 2111, "timeout": 0.5}
       },
        "camera": {
           "driver": "http",
           "in": [],
           "out": ["raw"],
           "init": {
-              "url": "http://192.168.2.32/image?res=half",
+              "url": "http://192.168.0.32/image?res=half",
               "sleep": 0.1,
               "timeout": 1.0
           }
@@ -110,7 +95,7 @@
           "in": [],
           "out": ["raw"],
           "init": {
-              "url": "http://192.168.3.32/image?res=half",
+              "url": "http://192.168.0.33/image?res=half",
               "sleep": 0.1,
               "timeout": 1.0
           }
@@ -151,24 +136,13 @@
           "out": ["raw"],
           "init": {"port": "/dev/lora", "speed": 115200}
       },
-      "rs": {
-          "driver": "realsense",
-          "in": ["trigger"],
-          "out": ["pose2d"],
-          "init": {}
-      },
-      "timer": {
-          "driver": "timer",
-          "in": [],
-          "out": ["tick"],
-          "init": {"sleep": 0.1}
-      },
       "wifi": {
           "driver": "subt.wifisignal:WifiSignal",
           "in": [],
           "out": ["wifiscan"],
           "init": {
-            "sleep": 1.0
+            "sleep": 1.0,
+            "interface": "wlp5s0"
           }
       },
       "gas_detector": {
@@ -184,42 +158,119 @@
           "in": ["raw"],
           "out": ["raw"],
           "init": {"port": "/dev/gas_detector", "speed": 115200}
+      },
+      "localization": {
+	      "driver": "osgar.drivers.odoimuloc:Localization",
+	      "in": ["orientation", "odom"],
+	      "out": ["pose3d"],
+	      "init":{}
+      },
+      "from_jetson_front": {
+          "driver": "osgar.drivers.pull:Pull",
+          "init": {
+            "endpoint": "tcp://192.168.0.23:5557",
+            "outputs": ["pose3d", "depth", "scan360", "points"]
+          }
+       },
+      "from_jetson_rear": {
+          "driver": "osgar.drivers.pull:Pull",
+          "init": {
+            "endpoint": "tcp://192.168.0.24:5557",
+            "outputs": ["pose3d", "depth", "localized_artf", "debug_image", "localized_artf_rear", "debug_image_rear"]
+          }
+       },
+      "to_jetson_rear": {
+          "driver": "osgar.drivers.push:Push",
+          "init": {
+            "endpoint": "tcp://192.168.0.24:5558"
+          }
+      },
+       "to_jetson_front": {
+          "driver": "osgar.drivers.push:Push",
+          "init": {
+            "endpoint": "tcp://192.168.0.23:5558"
+          }
+      },
+      "system": {
+	      "driver": "systemmonitor",
+	      "in": [],
+	      "out": ["cpu", "ram", "temp"],
+	      "init": {
+	          "dmesg": true
+	      }
+      },
+      "sec_timer": {
+        "driver": "timer",
+        "in": [],
+        "out": ["tick"],
+        "init": {
+          "sleep": 1.0
+        }
+      },
+      "reporter": {
+          "driver": "subt.artf_reporter:ArtifactReporter",
+          "in": ["artf_xyz"],
+          "out": ["artf_cmd"],
+          "init": {
+            "repeat_report_sec": 10
+          }
+      },
+      "artifact_filter": {
+          "driver": "subt.artf_filter:ArtifactFilter",
+          "in": ["robot_name", "localized_artf"],
+          "out": ["artf_xyz"],
+          "init": {
+            "min_observations": 2
+          }
+      },
+      "fromros": {
+          "driver": "osgar.drivers.pull:Pull",
+          "out": ["scan360", "points"],
+          "init": {
+              "endpoint": "tcp://192.168.0.23:5565",
+              "outputs": ["scan360", "points"]
+          }
       }
     },
-    "links": [["serial.raw", "can.raw"],
-              ["can.raw", "serial.raw"],
-              ["kloubak.can", "can.can"],
-              ["can.can", "kloubak.can"],
-              ["app.desired_speed", "kloubak.desired_speed"],
+    "links": [["serial.raw", "can.slot_raw"],
+              ["can.raw", "serial.slot_raw"],
+              ["kloubak.can", "can.slot_can"],
+              ["can.can", "kloubak.slot_can"],
+              ["app.desired_speed", "kloubak.slot_desired_speed"],
+              ["kloubak.pose2d", "localization.odom"],
               ["kloubak.pose2d", "app.pose2d"],
-              ["lidar_tcp.raw", "lidar.raw"], 
+              ["imu.orientation", "localization.orientation"],
+              ["from_jetson_front.pose3d", "app.pose3d"],
+              ["lidar_tcp.raw", "lidar.raw"],
               ["lidar.raw", "lidar_tcp.raw"],
               ["lidar_back_tcp.raw", "lidar_back.raw"],
               ["lidar_back.raw", "lidar_back_tcp.raw"],
-              ["lidar.scan", "app.scan"],
-              ["lidar_back.scan", "app.scan_back"],
+              ["fromros.scan360", "app.scan360"],
               ["kloubak.emergency_stop", "app.emergency_stop"],
               ["imu_serial.raw", "imu.raw"],
               ["imu.rotation", "app.rot"],
               ["estop_serial.raw", "estop.raw"],
               ["estop.raw", "estop_serial.raw"],
               ["estop.emergency_stop", "app.emergency_stop"],
-              ["camera.raw", "detector.image"],
-              ["lidar.scan", "detector.scan"],
-              ["detector.artf", "app.artf"],
-              ["app.artf_xyz", "reporter.artf_xyz"],
               ["lora_serial.raw", "lora.raw"],
               ["lora.raw", "lora_serial.raw"],
-              ["app.pose2d", "lora.pose2d"],
+              ["from_jetson_front.pose3d", "lora.pose3d"],
               ["lora.cmd", "app.cmd"],
               ["app.artf_xyz", "lora.artf"],
-              ["timer.tick", "rs.trigger"],
-              ["kloubak.bumpers_front", "app.bumpers_front"],
-              ["kloubak.bumpers_rear", "app.bumpers_rear"],
               ["kloubak.joint_angle", "app.joint_angle"],
               ["gas_serial.raw", "gas_detector.raw"],
-              ["gas_detector.raw", "gas_serial.raw"]
-      ]
+              ["gas_detector.raw", "gas_serial.raw"],
+              ["kloubak.joint_angle_pose", "to_jetson_rear.joint_angle_pose"],
+              ["from_jetson_front.pose3d", "to_jetson_rear.pose3d"],
+              ["kloubak.joint_angle_pose", "to_jetson_front.joint_angle_pose"],
+              ["sec_timer.tick", "app.sim_time_sec"],
+              ["sec_timer.tick", "reporter.sim_time_sec"],
+
+              ["from_jetson_rear.localized_artf", "artifact_filter.localized_artf"],
+              ["from_jetson_rear.localized_artf_rear", "artifact_filter.localized_artf"],
+              ["artifact_filter.artf_xyz", "reporter.artf_xyz"],
+              ["reporter.artf_lora", "lora.artf"]
+    ]
   }
 }
 
