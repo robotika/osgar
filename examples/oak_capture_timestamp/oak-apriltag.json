@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "robot": {
+    "modules": {
+      "oak": {
+        "driver": "osgar.drivers.oak_camera_v3:OakCamera",
+        "init": {
+          "is_color": true,
+          "color_resolution": "THE_1080_P",
+          "video_encoder": "h265",
+          "timestamped_video": true,
+          "fps": 10
+        }
+      },
+      "tag": {
+        "driver": "osgar.proc.apriltag:AprilTag",
+        "init": {"capture_timestamps": true}
+      }
+    },
+    "links": [
+      ["oak.color_frame[color,color_seq]", "tag.timed_video[video,sequence_time]"]
+    ]
+  }
+}

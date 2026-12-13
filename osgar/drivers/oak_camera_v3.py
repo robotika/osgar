@@ -2,6 +2,7 @@
     Osgar driver for Luxonis OAK cameras. (depthai v3)
     https://www.luxonis.com/
 """
+from datetime import timedelta
 from threading import Thread
 from pathlib import Path
 import logging
@@ -67,6 +68,15 @@ class OakCamera:
                           'nn_mask:gz',
                           'pose3d', 'gridmap',
                           'redroad:gz', 'robotourist:gz')
+        self.timestamped_video = config.get('timestamped_video', False)
+        if self.timestamped_video:
+            streams = ['color'] if config.get('is_color', False) else []
+            if config.get('is_stereo_images', False):
+                streams.extend(('left_im', 'right_im'))
+            self.bus.register(
+                *(f'{stream}_received_us' for stream in streams),
+                bundles={f'{stream}_frame': [f'{stream}_seq', stream, f'{stream}_received_us']
+                         for stream in streams})
         self.imu_raw_data = config.get('imu_raw_data', False)
         # Raw samples and fused orientation can be enabled independently (DepthAI v3).
         self.imu_orientation = config.get('imu_orientation', True)
@@ -205,6 +215,7 @@ class OakCamera:
                 self.bus = None
                 self.stream_type = None
                 self.subsample = None
+                self.timestamped_video = False
 
             def build(self, *args):
                 self.link_args(*args)
@@ -216,8 +227,17 @@ class OakCamera:
                     return
                 dt = frame.getTimestamp()  # datetime.timedelta
                 timestamp_us = ((dt.days * 24 * 3600 + dt.seconds) * 1000000 + dt.microseconds)
-                self.bus.publish(f"{self.stream_type}_seq", [seq_num, timestamp_us])
-                self.bus.publish(self.stream_type, frame.getData().tobytes())
+                stream = self.stream_type
+                if self.timestamped_video:
+                    received_us = dai.Clock.now() // timedelta(microseconds=1)
+                    self.bus.publish_bundle(f'{stream}_frame', {
+                        f'{stream}_seq': [seq_num, timestamp_us],
+                        stream: frame.getData().tobytes(),
+                        f'{stream}_received_us': received_us,
+                    }, input_derived=False)
+                else:
+                    self.bus.publish(f'{stream}_seq', [seq_num, timestamp_us])
+                    self.bus.publish(stream, frame.getData().tobytes())
 
         if self.cam_id:
             if cam_is_available(self.cam_id):
@@ -254,6 +274,7 @@ class OakCamera:
                 saver.bus = self.bus
                 saver.stream_type = "color"
                 saver.subsample = self.subsample
+                saver.timestamped_video = self.timestamped_video
 
 
             if self.is_depth or self.is_stereo_images:
@@ -287,6 +308,7 @@ class OakCamera:
                         mono_saver.bus = self.bus
                         mono_saver.stream_type = stream_type
                         mono_saver.subsample = self.subsample
+                        mono_saver.timestamped_video = self.timestamped_video
 
             if self.is_imu_enabled:
                 # copy from basalt_vio.py

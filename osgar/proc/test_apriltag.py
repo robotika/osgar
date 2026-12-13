@@ -68,6 +68,21 @@ class AprilTagTest(unittest.TestCase):
         bus.publish_bundle.assert_called_once_with(
             'result', {'apriltags': [[], []], 'image_time_us': 1_000_123}, input_derived=True)
 
+    def test_timed_video_matches_reordered_frames_to_camera_metadata(self):
+        bus = MagicMock()
+        node = AprilTag({'capture_timestamps': True}, bus)
+        node.detect_april_tags = MagicMock(return_value=[[], []])
+        node.codec = MagicMock()
+        first_frame, second_frame = MagicMock(pts=1), MagicMock(pts=2)
+        node.codec.decode.side_effect = [[], [second_frame, first_frame]]
+        for i in (1, 2):
+            node.time = timedelta(seconds=i)
+            node.on_timed_video({'video': b'access unit', 'sequence_time': [i + 10, i * 100]})
+        results = [entry.args[1] for entry in bus.publish_bundle.call_args_list]
+        self.assertEqual([(r['image_time_us'], r['capture_time_us'], r['capture_sequence'])
+                          for r in results], [(2_000_000, 200, 12), (1_000_000, 100, 11)])
+        node.codec.parse.assert_not_called()
+
     def test_detect_april_tags(self):
         config = {}
         bus = MagicMock()
