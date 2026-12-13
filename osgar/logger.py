@@ -139,11 +139,14 @@ class LogWriter:
             self.write(stream_id=INFO_STREAM_ID, data=bytes(str({'names': self.names}), encoding='ascii'), dt=dt)
             return len(self.names)
 
+    def recording_time(self):
+        return datetime.datetime.now(datetime.timezone.utc) - self.start_time
+
     def write(self, stream_id, data, dt=None):
         with self.lock:
             if dt is None:
                 # by defaut generate timestamps automatically
-                dt = datetime.datetime.now(datetime.timezone.utc) - self.start_time
+                dt = self.recording_time()
             packet = format_packet(stream_id, data, dt)
             self.f.write(b"".join(packet))
         return dt

@@ -32,6 +32,8 @@ class AprilTag(Node):
         self.capture_timestamps = config.get('capture_timestamps', False)
         if self.capture_timestamps:
             members += ['capture_time_us', 'capture_sequence']
+        if self.capture_timestamps == 'recording':
+            members.append('depthai_time_us')
         bus.register('targets', *members, bundles={'result': members})
         self.pending_video = OrderedDict()
         self.video_packet_id = 0
@@ -63,13 +65,16 @@ class AprilTag(Node):
         width = 1920
         return math.radians(69/2)*(width/2 - center_x)/(width/2)
 
-    def process_and_publish(self, img, image_time_us, capture_time_us=None, capture_sequence=None):
+    def process_and_publish(self, img, image_time_us, capture_time_us=None, capture_sequence=None,
+                            depthai_time_us=None):
         tags = self.detect_april_tags(img)
         if self.verbose and tags[0]:
             print(self.time, tags, [self.corners_to_dist(c) for c in tags[1]])
         result = {'apriltags': tags, 'image_time_us': image_time_us}
         if self.capture_timestamps:
             result.update(capture_time_us=capture_time_us, capture_sequence=capture_sequence)
+        if self.capture_timestamps == 'recording':
+            result['depthai_time_us'] = depthai_time_us
         self.publish_bundle('result', result)
         targets = [[self.corners_to_dist(c), self.corners_to_angle(c)] for c in tags[1]]
         self.publish('targets', targets)
@@ -97,11 +102,13 @@ class AprilTag(Node):
         """Decode one complete HEVC access unit with its camera sequence and time."""
         if not self.capture_timestamps:
             raise ValueError('timed_video requires capture_timestamps')
-        sequence, capture_time_us = data['sequence_time']
+        sequence, depthai_time_us = data['sequence_time']
+        # Boolean True preserves the output schema of earlier experiment logs.
+        capture_time_us = data['capture_time_us'] if self.capture_timestamps == 'recording' else depthai_time_us
         packet = av.Packet(data['video'])
         self.video_packet_id += 1
         packet.pts = self.video_packet_id
-        self.pending_video[packet.pts] = (self.time // MICROSECOND, capture_time_us, sequence)
+        self.pending_video[packet.pts] = (self.time // MICROSECOND, capture_time_us, sequence, depthai_time_us)
         # Corrupt packets may never yield a decoded frame.
         if len(self.pending_video) > 256:
             self.pending_video.popitem(last=False)

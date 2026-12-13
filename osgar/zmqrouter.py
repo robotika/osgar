@@ -318,6 +318,10 @@ class _Router:
         dt_uint32 = osgar.logger.format_timedelta(self.now())
         self.socket.send_multipart([sender, b"", b"quit" if self.stopping else b"is_alive", dt_uint32])
 
+    def recording_time(self, sender):
+        microseconds = self.now() // datetime.timedelta(microseconds=1)
+        self.socket.send_multipart([sender, b'', serialize(microseconds)])
+
     def send(self, node_name, action, dt, *args):
         dt_uint32 = osgar.logger.format_timedelta(dt)
         packet = [node_name+b'-listen', b"", action, dt_uint32, *args]
@@ -386,6 +390,11 @@ class _Bus:
         assert resp == b"publish"
         dt = self.parse_publish_dt(timestamp)
         return dt
+
+    def recording_time(self):
+        with self.lock_publish:
+            self.sock_publish.send(b'recording_time')
+            return datetime.timedelta(microseconds=deserialize(self.sock_publish.recv()))
 
     def publish_bundle(self, name, data, *, input_derived=True):
         values = [serialize(value) for value in bundle_values(self.bundles[name], data)]

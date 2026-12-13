@@ -150,6 +150,9 @@ class _BusHandler:
         else:
             self.out[output].append((receiver.queue, input))
 
+    def recording_time(self):
+        return self.logger.recording_time()
+
     def _encode(self, channel, data):
         stream_id = self.stream_id[channel]  # local maping of indexes
         if stream_id in self.no_output:

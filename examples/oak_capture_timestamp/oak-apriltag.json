@@ -14,11 +14,11 @@
       },
       "tag": {
         "driver": "osgar.proc.apriltag:AprilTag",
-        "init": {"capture_timestamps": true}
+        "init": {"capture_timestamps": "recording"}
       }
     },
     "links": [
-      ["oak.color_frame[color,color_seq]", "tag.timed_video[video,sequence_time]"]
+      ["oak.color_frame[color,color_seq,color_capture_time_us]", "tag.timed_video[video,sequence_time,capture_time_us]"]
     ]
   }
 }

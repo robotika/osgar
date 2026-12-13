@@ -68,7 +68,10 @@ class BundlePublisher(Noop):
         bus.register('a', 'b:gz', 'c', bundles={'triplet': ['a', 'b', 'c']})
 
     def start(self):
-        self.bus.publish_bundle('triplet', {'a': b'A', 'b': b'B', 'c': b'C'})
+        reference = self.bus.recording_time()
+        published = self.bus.publish_bundle('triplet', {'a': b'A', 'b': b'B', 'c': b'C'})
+        if not datetime.timedelta(0) <= reference <= published:
+            raise AssertionError((reference, published))
 
 
 class BundleSubscriber(Noop):
