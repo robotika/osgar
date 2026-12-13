@@ -211,12 +211,7 @@ class OakCamera:
         self.input_thread.join(timeout=timeout)
 
     def run_input(self):
-        recording_offset_us = None
-        if self.timestamped_video:
-            before = dai.Clock.now()
-            recording_time = self.bus.recording_time()
-            after = dai.Clock.now()
-            recording_offset_us = (recording_time - before - (after - before) // 2) // MICROSECOND
+        timestamped_video = self.timestamped_video
 
         class VideoPublisher(dai.node.HostNode):
             def __init__(self, *args, **kwargs):
@@ -236,13 +231,15 @@ class OakCamera:
                 dt = frame.getTimestamp()  # datetime.timedelta
                 timestamp_us = dt // MICROSECOND
                 stream = self.stream_type
-                if recording_offset_us is not None:
+                if timestamped_video:
+                    capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
+                    # Host receipt time is recorded only to measure transport delay.
                     received_us = dai.Clock.now() // MICROSECOND
                     self.bus.publish_bundle(f'{stream}_frame', {
                         f'{stream}_seq': [seq_num, timestamp_us],
                         stream: frame.getData().tobytes(),
                         f'{stream}_received_us': received_us,
-                        f'{stream}_capture_time_us': timestamp_us + recording_offset_us,
+                        f'{stream}_capture_time_us': capture_time_us,
                     }, input_derived=False)
                 else:
                     self.bus.publish(f'{stream}_seq', [seq_num, timestamp_us])

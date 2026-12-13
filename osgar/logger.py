@@ -106,10 +106,12 @@ def timedelta_parser(start_time=datetime.timedelta()):
 class LogWriter:
     def __init__(self, prefix='', note='', filename=None, start_time=None, dt=None):
         self.lock = RLock()
-        if start_time is None:
-            self.start_time = datetime.datetime.now(datetime.timezone.utc)
-        else:
-            self.start_time = start_time
+        before_ns = time.monotonic_ns()
+        utc_reference = datetime.datetime.now(datetime.timezone.utc)
+        after_ns = time.monotonic_ns()
+        self.start_time = utc_reference if start_time is None else start_time
+        monotonic_reference = datetime.timedelta(microseconds=(before_ns + after_ns) // 2000)
+        self.monotonic_start = monotonic_reference - (utc_reference - self.start_time)
         if filename is None:
             env_prefix = os.environ.get(ENV_OSGAR_LOGS_PREFIX, '')
             self.filename = env_prefix + prefix + self.start_time.strftime("%y%m%d_%H%M%S.log")
@@ -139,14 +141,14 @@ class LogWriter:
             self.write(stream_id=INFO_STREAM_ID, data=bytes(str({'names': self.names}), encoding='ascii'), dt=dt)
             return len(self.names)
 
-    def recording_time(self):
-        return datetime.datetime.now(datetime.timezone.utc) - self.start_time
+    def to_recording_time(self, timestamp):
+        """Convert a timestamp on the host monotonic clock to log-relative time."""
+        return timestamp - self.monotonic_start
 
     def write(self, stream_id, data, dt=None):
         with self.lock:
             if dt is None:
-                # by defaut generate timestamps automatically
-                dt = self.recording_time()
+                dt = datetime.datetime.now(datetime.timezone.utc) - self.start_time
             packet = format_packet(stream_id, data, dt)
             self.f.write(b"".join(packet))
         return dt

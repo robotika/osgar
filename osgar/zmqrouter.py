@@ -318,8 +318,8 @@ class _Router:
         dt_uint32 = osgar.logger.format_timedelta(self.now())
         self.socket.send_multipart([sender, b"", b"quit" if self.stopping else b"is_alive", dt_uint32])
 
-    def recording_time(self, sender):
-        microseconds = self.now() // datetime.timedelta(microseconds=1)
+    def monotonic_start(self, sender):
+        microseconds = self.logger.monotonic_start // datetime.timedelta(microseconds=1)
         self.socket.send_multipart([sender, b'', serialize(microseconds)])
 
     def send(self, node_name, action, dt, *args):
@@ -354,6 +354,7 @@ class _Bus:
         self.sock_listen.connect(ENDPOINT)
         self.parse_listen_dt = osgar.logger.timedelta_parser()
         self.parse_publish_dt = osgar.logger.timedelta_parser()
+        self._monotonic_start = None
 
     def register(self, *outputs, bundles=None):
         self.bundles = {}
@@ -391,10 +392,12 @@ class _Bus:
         dt = self.parse_publish_dt(timestamp)
         return dt
 
-    def recording_time(self):
+    def to_recording_time(self, timestamp):
         with self.lock_publish:
-            self.sock_publish.send(b'recording_time')
-            return datetime.timedelta(microseconds=deserialize(self.sock_publish.recv()))
+            if self._monotonic_start is None:
+                self.sock_publish.send(b'monotonic_start')
+                self._monotonic_start = datetime.timedelta(microseconds=deserialize(self.sock_publish.recv()))
+        return timestamp - self._monotonic_start
 
     def publish_bundle(self, name, data, *, input_derived=True):
         values = [serialize(value) for value in bundle_values(self.bundles[name], data)]

@@ -8,11 +8,11 @@ uv run --extra apriltag python -m osgar.replay /tmp/oak-capture.log --module tag
 uv run python -m osgar.logger /tmp/oak-capture.log --stream oak.color_seq oak.color_capture_time_us tag.capture_time_us tag.capture_sequence tag.depthai_time_us
 ```
 
-The driver samples DepthAI's host-synchronized monotonic clock and the recorder
-clock before streaming. It uses their offset to put each frame's
-`oak.color_capture_time_us` on the same timeline as bus timestamps. The offset
-is fixed for the run, so a host wall-clock adjustment during recording can
-change the alignment with bus timestamps.
+The logger establishes the host monotonic clock origin at the start of the run.
+The driver passes each frame's DepthAI timestamp, which uses that host clock,
+to `bus.to_recording_time(timestamp)` and publishes the converted value as
+`oak.color_capture_time_us`. The conversion uses a fixed reference. A host
+wall-clock adjustment during recording can affect alignment with bus timestamps.
 
 The existing `oak.color_seq` payload remains
 `[sequence, depthai_time_us]`. Subtract the raw DepthAI timestamp from

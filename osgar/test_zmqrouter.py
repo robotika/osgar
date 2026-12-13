@@ -68,7 +68,10 @@ class BundlePublisher(Noop):
         bus.register('a', 'b:gz', 'c', bundles={'triplet': ['a', 'b', 'c']})
 
     def start(self):
-        reference = self.bus.recording_time()
+        source_time = datetime.timedelta(microseconds=time.monotonic_ns() // 1000)
+        reference = self.bus.to_recording_time(source_time)
+        if self.bus.to_recording_time(source_time + datetime.timedelta(seconds=1)) != reference + datetime.timedelta(seconds=1):
+            raise AssertionError('Clock conversion did not preserve the source interval')
         published = self.bus.publish_bundle('triplet', {'a': b'A', 'b': b'B', 'c': b'C'})
         if not datetime.timedelta(0) <= reference <= published:
             raise AssertionError((reference, published))
