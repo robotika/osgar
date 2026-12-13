@@ -78,7 +78,6 @@ def replay(args, application=None):
     if env is not None:
         module_config_init['env'] = env
     module_instance = module_class(module_config_init, bus=bus)
-    bus.node = module_instance # needed for slots
     return module_instance
 
 

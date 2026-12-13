@@ -120,19 +120,22 @@ class BundleTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             receiver.listen()
 
-    def test_slot_exception_cannot_leave_a_partial_batch(self):
-        def fail(timestamp, data):
-            raise RuntimeError('slot failed')
-
-        with LogWriter(filename=self.logfile, note='slot test') as writer:
+    def test_serialization_failure_does_not_log_or_deliver_partial_batch(self):
+        with LogWriter(filename=self.logfile, note='serialization test') as writer:
             writer.write(0, repr(self.config).encode('ascii'))
             bus = Bus(writer)
             oak = bus.handle('oak')
             BundleProducer({}, oak)
-            bus.handle('stereo')
-            bus.connect('oak.a', 'stereo.slot_raw', {'stereo': SimpleNamespace(slot_raw=fail)})
-            with self.assertRaisesRegex(RuntimeError, 'slot failed'):
-                oak.publish_bundle('triplet', self.values)
+            stereo = bus.handle('stereo')
+            for link in self.links:
+                bus.connect(*link)
+            with self.assertRaises(TypeError):
+                oak.publish_bundle('triplet', dict(self.values, c=object()))
+            self.assertTrue(stereo.queue.empty())
+            oak.publish_bundle('triplet', self.values)
         receiver = self.replay('stereo')
         self.assertEqual(receiver.listen()[1:], ('raw', b'A'))
         self.assertEqual(receiver.listen()[1:], ('pair', {'right': b'C', 'left': b'A'}))
+        self.assertEqual(receiver.listen()[1:], ('other', {'left': b'B', 'right': b'C'}))
+        with self.assertRaises(SystemExit):
+            receiver.listen()

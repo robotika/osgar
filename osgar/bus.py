@@ -51,10 +51,12 @@ class Bus:
     def handle(self, name):
         return self.handles.setdefault(name, _BusHandler(self.logger, name, self.stop_requested))
 
-    def connect(self, sender, receiver, modules=None):
+    def connect(self, sender, receiver):
         sender, output = sender.split('.')
         receiver, input = receiver.split('.')
-        self.handles[sender].connect(output, self.handles[receiver], input, modules)
+        if input.startswith('slot_'):
+            raise ValueError(f'Use {receiver}.{input.removeprefix("slot_")} for a queued input')
+        self.handles[sender].connect(output, self.handles[receiver], input)
 
     def delays(self):
         for name, handle in self.handles.items():
@@ -84,7 +86,6 @@ class _BusHandler:
         self.queue = Queue()
         self.name = name
         self.out = {}
-        self.slots = {}
         self.stream_id = {}
         self.bundles = {}
         self.bundle_links = {}
@@ -130,28 +131,22 @@ class _BusHandler:
                 self.no_output.discard(idx)
                 self.compressed_output.discard(idx)
             self.out[o] = []
-            self.slots[o] = []
 
         for name, members in register_bundles(self.stream_id, self.bundles, bundles):
             self.bundle_links[name] = []
             write_manifest(self.logger, f'{self.name}.{name}',
                            [f'{self.name}.{member}' for member in members])
 
-    def connect(self, output, receiver, input, modules):
+    def connect(self, output, receiver, input):
         output, selected = endpoint(output)
         input, names = endpoint(input)
-        slot = None
-        if input.startswith('slot_') and (output in self.bundles or output in self.out):
-            slot = getattr(modules[receiver.name], input)
         if output in self.bundles:
             indexes, names = projection(self.bundles[output], selected, names)
-            self.bundle_links[output].append((receiver.queue, input, slot, indexes, names))
+            self.bundle_links[output].append((receiver.queue, input, indexes, names))
         elif selected is not None or names is not None:
             raise ValueError(f'Selectors require a bundle output: {self.name}.{output}')
         elif output not in self.out:
             print(f"'{self.name}' does not have '{output}' as output.")
-        elif slot is not None:
-            self.slots[output].append(slot)
         else:
             self.out[output].append((receiver.queue, input))
 
@@ -169,8 +164,6 @@ class _BusHandler:
     def _dispatch(self, timestamp, channel, data):
         for queue, input_channel in self.out[channel]:
             queue.put((timestamp, input_channel, data))
-        for slot in self.slots[channel]:
-            slot(timestamp, data)
 
     def _report_delay(self, timestamp, channel, input_derived):
         input_time = self._time if input_derived else None
@@ -221,12 +214,9 @@ class _BusHandler:
             self._report_delay(timestamp, name, input_derived)
             for member, value in zip(members, values):
                 self._dispatch(timestamp, member, value)
-            for queue, channel, slot, indexes, names in self.bundle_links[name]:
+            for queue, channel, indexes, names in self.bundle_links[name]:
                 payload = {field: values[i] for field, i in zip(names, indexes)}
-                if slot is None:
-                    queue.put((timestamp, channel, payload))
-                else:
-                    slot(timestamp, payload)
+                queue.put((timestamp, channel, payload))
         return timestamp
 
     def listen(self):
@@ -297,34 +287,21 @@ class LogBusHandler:
         return not self.finished.is_set()
 
     def listen(self):
-        while True:
-            if self.finished.is_set():
-                raise BusShutdownException
-            if len(self.buffer_queue) == 0:
-                dt, stream_id, bytes_data = self._read_next()
-            else:
-                dt, stream_id, bytes_data = self.buffer_queue.popleft()
-            if stream_id not in self.inputs:
-                error = f"unexpected input (stream {stream_id}, known inputs {list(self.inputs.keys())})"
-                raise RuntimeError(error)
-            channel = self.inputs[stream_id]
-            data = self.decode(bytes_data)
-            if channel.startswith("slot_"):
-                getattr(self.node, channel)(dt, data)
-            else:
-                break
-        return dt, channel, data
+        if self.finished.is_set():
+            raise BusShutdownException
+        if self.buffer_queue:
+            dt, stream_id, bytes_data = self.buffer_queue.popleft()
+        else:
+            dt, stream_id, bytes_data = self._read_next()
+        if stream_id not in self.inputs:
+            raise RuntimeError(f"unexpected input (stream {stream_id}, known inputs {list(self.inputs)})")
+        return dt, self.inputs[stream_id], self.decode(bytes_data)
 
     def publish(self, channel, data, *, input_derived=True):
         assert channel in self.outputs.values(), (channel, tuple(self.outputs.values()))
         dt, stream_id, bytes_data = self._read_next()
         while stream_id not in self.outputs:
-            input_name = self.inputs[stream_id]
-            if input_name.startswith("slot_"):
-                data = self.decode(bytes_data)
-                getattr(self.node, input_name)(dt, data)
-            else:
-                self.buffer_queue.append((dt, stream_id, bytes_data))
+            self.buffer_queue.append((dt, stream_id, bytes_data))
             dt, stream_id, bytes_data = self._read_next()
         assert channel == self.outputs[stream_id], (channel, self.outputs[stream_id], dt)  # wrong channel
         if len(self.buffer_queue) > 0:
@@ -385,8 +362,6 @@ class LogBusHandlerInputsOnly:
         self.time = dt
         channel = self.inputs[stream_id]
         data = self.decode(bytes_data)
-        if channel.startswith("slot_"):
-            channel = channel[len('slot_'):]  # workaround for non-slot run
         return dt, channel, data
 
     def publish(self, channel, data, *, input_derived=True):

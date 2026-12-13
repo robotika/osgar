@@ -159,14 +159,14 @@ class RobotMaria(Node):
             return None, buf
         return s[0].strip(), b'\n'.join(s[1:])
 
-    def slot_desired_speed(self, timestamp, data):
+    def on_desired_speed(self, data):
         self.desired_speed, self.desired_angular_speed = data[0]/1000.0, math.radians(data[1]/100.0)
         left = self.desired_speed - self.desired_angular_speed * WHEEL_DISTANCE/2
         right = self.desired_speed + self.desired_angular_speed * WHEEL_DISTANCE/2
         self.sc_left.set_desired_ticks(left/ENC_SCALE/UPDATE_RATE)
         self.sc_right.set_desired_ticks(right/ENC_SCALE/UPDATE_RATE)
 
-    def slot_raw(self, timestamp, data):
+    def on_raw(self, data):
         self.buf += data
         packet, self.buf = self.get_packet(self.buf)
         while packet is not None:
@@ -200,9 +200,9 @@ class RobotMaria(Node):
                 self.time, channel, data = self.listen()
 
                 if channel == 'raw':
-                    self.slot_raw(self.time, data)
+                    self.on_raw(data)
                 elif channel == 'desired_speed':
-                    self.slot_desired_speed(self.time, data)
+                    self.on_desired_speed(data)
                 else:
                     assert False, channel  # unsupported channel
         except BusShutdownException:

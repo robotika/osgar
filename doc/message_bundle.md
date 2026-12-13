@@ -256,7 +256,7 @@ For legacy nodes receiving individual channels, their handlers (`on_image`, `on_
 
 Read bundle definitions from the log header and recognize publication markers before applying stream filtering. Consume each marked batch as a unit and validate the member IDs, order, and timestamp. Standalone packets remain standalone events. Drop an incomplete batch with a diagnostic when the file ends or a duration limit cuts it short. In strict replay, treat corruption in a relevant batch as a verification failure. Older unmarked logs support constituent replay, and a requested bundle link on such a log should produce a clear diagnostic.
 
-A single source stream can feed several input destinations. Replay must project a completed batch onto every selected constituent and bundle link, including a node that subscribes to both. Preserve the live dispatch order: constituent deliveries in manifest order, then bundle deliveries, with synchronous slots handled as in the live runtime. Keep input events encountered during strict output verification available to subsequent listens.
+A single source stream can feed several input destinations. Replay must project a completed batch onto every selected constituent and bundle link, including a node that subscribes to both. Preserve the live dispatch order: constituent deliveries in manifest order, then bundle deliveries. Keep input events encountered during strict output verification available to subsequent listens.
 
 Strict replay must also verify the producer's `publish_bundle()` against the next recorded output batch, including bundle identity, member values, and timestamp. `--force` needs the same input reconstruction. With an output file, it also needs to write the regenerated manifest and marked output batches.
 
@@ -423,7 +423,7 @@ The AprilTag demo in `examples/apriltag_bundle/` uses JPEG inputs, which have on
   - Prepare all serialized member payloads in manifest order before taking the logger lock. Apply the same `:gz`, `:null`, and configuration override rules as ordinary publishes.
   - Under the logger lock, check shutdown state. Write the marker first using the timestamp returned by `LogWriter.write()`, then write every member with that timestamp. On a write error, propagate the failure before notifying subscribers.
   - Preserve delay accounting for input-derived publications and support `input_derived=False` for independent acquisitions. Write any diagnostic records outside the marked batch.
-  - Dispatch constituent queue entries and slots in manifest order, then dispatch the complete bundle to each bundle subscriber as one queue entry or slot call. Complete the log batch before invoking any callback. A slot exception may still interrupt live dispatch, and a reentrant slot may publish a separate event during dispatch. Return the timestamp on success.
+  - Complete the log batch, then enqueue constituent deliveries in manifest order. Enqueue the complete bundle as one event per bundle subscriber and return the timestamp.
   - Atomic delivery refers to a whole bundle in one event for a bundle subscriber. Constituent subscribers receive separate events, and the log reader may encounter a partial final batch after interruption.
 
 #### 1.2 `osgar/logger.py`: Bundle Manifest in Stream 0
@@ -453,7 +453,7 @@ The AprilTag demo in `examples/apriltag_bundle/` uses JPEG inputs, which have on
 
 ### Phase 3: Replay Engine (`osgar/bus.py`, `osgar/replay.py`)
 
-Use the batch decoder in strict replay and both `--force` paths. Resolve recording definitions from Stream 0 before building the input and output maps. Test that the producer can verify a marked batch and that regenerated output logs preserve the manifest and markers. Apply the same dictionary contract to normal handlers, asynchronous handlers, and slots.
+Use the batch decoder in strict replay and both `--force` paths. Resolve recording definitions from Stream 0 before building the input and output maps. Test that the producer can verify a marked batch and that regenerated output logs preserve the manifest and markers. Apply the same dictionary contract to synchronous and asynchronous handlers.
 
 ---
 
@@ -485,7 +485,7 @@ Use the batch decoder in strict replay and both `--force` paths. Resolve recordi
    - Replay a mock node subscribed to the bundle and verify that `on_bundle` receives the assembled dictionary.
    - Replay a mock node subscribed only to a constituent stream and verify it receives only that stream.
    - Cover equal timestamps across distinct batches and standalone publishes, a truncated batch, overlapping subscriptions, strict producer verification, both `--force` paths, and `:null` replay diagnostics.
-   - Confirm a throwing or reentrant slot cannot interrupt the recorded batch. Check that legacy stream readers can still extract compressed and uncompressed constituents.
+   - Confirm a serialization failure leaves the log and receiver queues free of partial bundles. Check that legacy stream readers can still extract compressed and uncompressed constituents.
 3. **Integration Test with Mock Drivers**:
    - Create a test pipeline with 1 camera emitting RGB-D bundles, 1 legacy viewer, 1 legacy depth processor, and 1 RGB-D detector running concurrently. Verify zero dropped frames and matching timestamps across all modules. Run the same pipeline through the threaded bus and ZMQ router, then replay each log.
 

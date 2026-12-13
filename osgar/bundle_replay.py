@@ -35,8 +35,9 @@ class BundleReplay:
                 continue
             source, selected = endpoint(source)
             target, fields = endpoint(target)
+            # Older logs embed destination names from synchronous callback links.
             key = ('input', len(self.inputs))
-            self.inputs[key] = target
+            self.inputs[key] = target.removeprefix('slot_')
             if source in self.members:
                 indexes, fields = projection(self.members[source], selected, fields)
                 self.projected.setdefault(source, []).append((key, indexes, fields))
