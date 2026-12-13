@@ -721,16 +721,15 @@ class RobotKloubak(Node):
                 self.publish('can', CAN_triplet(0x14, stop))  # left rear
 
 
-    def slot_can(self, timestamp, data):
-        self.time = timestamp
+    def on_can(self, data):
         if self.num_axis == 3:
-            self.update_drive_three_axles(timestamp, data)
+            self.update_drive_three_axles(self.time, data)
 
         elif self.num_axis == 2:
             if self.drive_mode == DriveMode.ALL:
-                self.update_drive_two_axles(timestamp, data)
+                self.update_drive_two_axles(self.time, data)
             elif self.drive_mode == DriveMode.FRONT:
-                self.update_drive_front_wheels(timestamp, data)
+                self.update_drive_front_wheels(self.time, data)
             else:
                 assert False, self.drive_mode  # is not supported yet
 
@@ -738,7 +737,7 @@ class RobotKloubak(Node):
             assert False, self.num_axis  # 2 or 3 are supported only
 
 
-    def slot_desired_speed(self, timestamp, data):
+    def on_desired_speed(self, data):
         self.desired_speed, self.desired_angular_speed = data[0]/1000.0, math.radians(data[1]/100.0)
 
     def run(self):
@@ -752,9 +751,9 @@ class RobotKloubak(Node):
                     raise BusShutdownException
 
                 if channel == 'can':
-                    self.slot_can(self.time, data)
+                    self.on_can(data)
                 elif channel == 'desired_speed':
-                    self.slot_desired_speed(self.time, data)
+                    self.on_desired_speed(data)
                 else:
                     assert False, channel  # unsupported channel
         except BusShutdownException:

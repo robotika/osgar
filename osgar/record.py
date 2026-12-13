@@ -66,7 +66,7 @@ class Recorder:
             name, channel = receiver.split('.')
             if channel == 'shutdown' and name in self.shutdown_callbacks:
                 raise ValueError('shutdown is a reserved system input')
-            self.bus.connect(sender, receiver, self.modules)
+            self.bus.connect(sender, receiver)
 
         for name in self.modules:
             if name in self.shutdown_callbacks:

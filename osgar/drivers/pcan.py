@@ -51,7 +51,7 @@ class PeakCAN:
         except BusShutdownException:
             pass
 
-    def slot_raw(self, timestamp, packet):
+    def on_raw(self, packet):
         arbitration_id, data, flags = packet
         msg = can.Message(arbitration_id=arbitration_id, data=data, is_extended_id=(flags & IS_EXTENDED_ID_MASK))
         self.canbus.send(msg)  # TODO timeout, locks?!
@@ -59,8 +59,8 @@ class PeakCAN:
     def run_output(self):
         try:
             while True:
-                dt, __, data = self.bus.listen()
-                self.slot_raw(dt, data)
+                __, __, data = self.bus.listen()
+                self.on_raw(data)
         except BusShutdownException:
             pass
 

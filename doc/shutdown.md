@@ -105,7 +105,11 @@ when that loop returns and handle their background tasks during cleanup.
 
 Use finite device I/O timeouts. Python cannot forcibly terminate a stuck
 thread, and a surviving non-daemon thread can keep the process alive.
-Synchronous slot handlers execute under the logger lock, so a blocked
-slot can delay final log closure.
+Bus links deliver messages through the receiving module's queue. In older
+configurations, replace destination names such as `serial.slot_raw` with
+`serial.raw`. Replay translates these destination names from old logs.
+When a CANopen bridge sends its final command through a serial driver,
+configure the serial driver's `shutdown_after` to include the bridge so
+the serial driver can drain the command before stopping.
 
 These stages apply to the threaded recorder.

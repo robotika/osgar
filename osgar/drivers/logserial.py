@@ -47,14 +47,14 @@ class LogSerial:
         except BusShutdownException:
             pass
 
-    def slot_raw(self, timestamp, data):
+    def on_raw(self, data):
         self.com.write(data)
 
     def run_output(self):
         try:
             while True:
-                dt, __, data = self.bus.listen()
-                self.slot_raw(dt, data)
+                __, __, data = self.bus.listen()
+                self.on_raw(data)
         except BusShutdownException:
             pass
 

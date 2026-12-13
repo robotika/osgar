@@ -241,7 +241,7 @@ class ROSMsgParser(Thread):
         ret, self._buf = data[:size], data[size:]
         return ret
 
-    def slot_raw(self, timestamp, data):
+    def on_raw(self, data):
 #        self._buf += data
 #        packet = self.get_packet()
 #        if packet is None:
@@ -320,36 +320,36 @@ class ROSMsgParser(Thread):
                     else:
                         self.bus.publish(new_name, result)
 
-    def slot_desired_speed(self, timestamp, data):
+    def on_desired_speed(self, data):
         self.desired_speed, self.desired_angular_speed = data[0]/1000.0, math.radians(data[1]/100.0)
         self.desired_speed_3d, self.desired_angular_speed_3d = None, None
 
-    def slot_desired_speed_3d(self, timestamp, data):
+    def on_desired_speed_3d(self, data):
         self.desired_speed, self.desired_angular_speed = None, None
         self.desired_speed_3d, self.desired_angular_speed_3d = data
 
-    def slot_stdout(self, timestamp, data):
+    def on_stdout(self, data):
         cmd = b'stdout ' + bytes(data, 'utf-8')  # redirect to ROS_INFO
         self.bus.publish('cmd', cmd)
 
-    def slot_broadcast(self, timestamp, data):
+    def on_broadcast(self, data):
         cmd = b'broadcast ' + data  # data should be already type bytes
         self.bus.publish('cmd', cmd)
 
     def run(self):
         try:
             while True:
-                timestamp, channel, data = self.bus.listen()
+                __, channel, data = self.bus.listen()
                 if channel == 'raw':
-                    self.slot_raw(timestamp, data)
+                    self.on_raw(data)
                 elif channel == 'desired_speed':
-                    self.slot_desired_speed(timestamp, data)
+                    self.on_desired_speed(data)
                 elif channel == 'desired_speed_3d':
-                    self.slot_desired_speed_3d(timestamp, data)
+                    self.on_desired_speed_3d(data)
                 elif channel == 'stdout':
-                    self.slot_stdout(timestamp, data)
+                    self.on_stdout(data)
                 elif channel == 'broadcast':
-                    self.slot_broadcast(timestamp, data)
+                    self.on_broadcast(data)
                 else:
                     assert False, channel  # unsupported input channel
         except BusShutdownException:
