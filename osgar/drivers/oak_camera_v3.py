@@ -67,6 +67,10 @@ class OakCamera:
                    'depth_seq', 'color_seq', 'detections_seq', 'left_im_seq', 'right_im_seq',
                    'nn_mask:gz', 'pose3d', 'gridmap', 'redroad:gz', 'robotourist:gz']
         bundles = {}
+        self.timestamped_depth = config.get('timestamped_depth', False)
+        if self.timestamped_depth and config.get('is_depth', False):
+            outputs.append('depth_capture_time_us')
+            bundles['depth_frame'] = ['depth_seq', 'depth', 'depth_capture_time_us']
         self.timestamped_video = config.get('timestamped_video', False)
         if self.timestamped_video:
             streams = ['color'] if config.get('is_color', False) else []
@@ -515,9 +519,16 @@ class OakCamera:
                         if self.subsample and seq_num % self.subsample != 0:
                             continue
                         dt = depth_frame.getTimestamp()
-                        timestamp_us = ((dt.days * 24 * 3600 + dt.seconds) * 1000000 + dt.microseconds)
-                        self.bus.publish("depth_seq", [seq_num, timestamp_us])
-                        self.bus.publish("depth", depth_frame.getCvFrame())
+                        sequence_time = [seq_num, dt // MICROSECOND]
+                        if self.timestamped_depth:
+                            self.bus.publish_bundle('depth_frame', {
+                                'depth_seq': sequence_time,
+                                'depth': depth_frame.getCvFrame(),
+                                'depth_capture_time_us': self.bus.to_recording_time(dt) // MICROSECOND,
+                            }, input_derived=False)
+                        else:
+                            self.bus.publish('depth_seq', sequence_time)
+                            self.bus.publish('depth', depth_frame.getCvFrame())
 
                 # 3. Check Visual Odom
                 if self.is_visual_odom:
