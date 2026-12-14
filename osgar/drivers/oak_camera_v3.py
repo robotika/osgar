@@ -226,15 +226,15 @@ class OakCamera:
                 if self.subsample and seq_num % self.subsample != 0:
                     return
                 dt = frame.getTimestamp()  # datetime.timedelta
-                timestamp_us = dt // MICROSECOND
                 stream = self.stream_type
                 capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
                 # Host receipt time is recorded only to measure transport delay.
-                received_us = dai.Clock.now() // MICROSECOND
+                received_us = self.bus.to_recording_time(dai.Clock.now()) // MICROSECOND
                 self.bus.publish_bundle(f'{stream}_frame', {
-                    f'{stream}_seq': [seq_num, timestamp_us],
+                    f'{stream}_seq': [seq_num, capture_time_us],
                     stream: frame.getData().tobytes(),
                     f'{stream}_received_us': received_us,
+                    # Duplicate the timestamp in *_seq so links can select the scalar.
                     f'{stream}_capture_time_us': capture_time_us,
                 }, input_derived=False)
 
@@ -462,10 +462,8 @@ class OakCamera:
                         processed_any = True
                         packet = nn_packets[-1]  # use latest packet
                         seq_num = packet.getSequenceNum()
-                        dt = packet.getTimestamp()
-                        timestamp_us = ((dt.days * 24 * 3600 + dt.seconds) * 1000000 + dt.microseconds)
-
                         if nn_family == 'YOLO':
+                            timestamp_us = self.bus.to_recording_time(packet.getTimestamp()) // MICROSECOND
                             detections = packet.detections
                             bbox_list = []
                             for detection in detections:
@@ -508,11 +506,11 @@ class OakCamera:
                         if self.subsample and seq_num % self.subsample != 0:
                             continue
                         dt = depth_frame.getTimestamp()
-                        sequence_time = [seq_num, dt // MICROSECOND]
+                        capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
                         self.bus.publish_bundle('depth_frame', {
-                            'depth_seq': sequence_time,
+                            'depth_seq': [seq_num, capture_time_us],
                             'depth': depth_frame.getCvFrame(),
-                            'depth_capture_time_us': self.bus.to_recording_time(dt) // MICROSECOND,
+                            'depth_capture_time_us': capture_time_us,
                         }, input_derived=False)
 
                 # 3. Check Visual Odom
