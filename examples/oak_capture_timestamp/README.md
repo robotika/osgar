@@ -27,7 +27,7 @@ timestamps directly. Older experiment logs with `capture_timestamps: true`
 keep their original result schema, where `capture_time_us` contains the raw
 DepthAI timestamp.
 
-The example also enables `timestamped_depth`. Use a link such as
+Enabled OAK video and depth streams always publish capture timestamps. Use a link such as
 `["oak.depth_frame[depth,depth_capture_time_us]", "consumer.depth_frame[depth,capture_time_us]"]`
 to receive a depth image together with its own acquisition timestamp on the
 recording timeline. Individual subscriptions to `oak.depth`,

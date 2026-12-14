@@ -67,28 +67,22 @@ class OakCamera:
                    'depth_seq', 'color_seq', 'detections_seq', 'left_im_seq', 'right_im_seq',
                    'nn_mask:gz', 'pose3d', 'gridmap', 'redroad:gz', 'robotourist:gz']
         bundles = {}
-        self.timestamped_depth = config.get('timestamped_depth', False)
-        if self.timestamped_depth and config.get('is_depth', False):
+        if config.get('is_depth', False):
             outputs.append('depth_capture_time_us')
             bundles['depth_frame'] = ['depth_seq', 'depth', 'depth_capture_time_us']
-        self.timestamped_video = config.get('timestamped_video', False)
-        if self.timestamped_video:
-            streams = ['color'] if config.get('is_color', False) else []
-            if config.get('is_stereo_images', False):
-                streams.extend(('left_im', 'right_im'))
-            for stream in streams:
-                timing = [f'{stream}_received_us', f'{stream}_capture_time_us']
-                outputs.extend(timing)
-                bundles[f'{stream}_frame'] = [f'{stream}_seq', stream, *timing]
+        streams = ['color'] if config.get('is_color', False) else []
+        if config.get('is_stereo_images', False):
+            streams.extend(('left_im', 'right_im'))
+        for stream in streams:
+            timing = [f'{stream}_received_us', f'{stream}_capture_time_us']
+            outputs.extend(timing)
+            bundles[f'{stream}_frame'] = [f'{stream}_seq', stream, *timing]
         self.imu_raw_data = config.get('imu_raw_data', False)
         # Raw samples and fused orientation can be enabled independently (DepthAI v3).
         self.imu_orientation = config.get('imu_orientation', True)
         if self.imu_raw_data:
             outputs.extend(('acc_raw_list', 'gyro_raw_list'))
-        if bundles:
-            self.bus.register(*outputs, bundles=bundles)
-        else:
-            self.bus.register(*outputs)
+        self.bus.register(*outputs, bundles=bundles)
 
         self.is_color = config.get('is_color', False)
         self.is_depth = config.get('is_depth', False)
@@ -215,7 +209,6 @@ class OakCamera:
         self.input_thread.join(timeout=timeout)
 
     def run_input(self):
-        timestamped_video = self.timestamped_video
 
         class VideoPublisher(dai.node.HostNode):
             def __init__(self, *args, **kwargs):
@@ -235,19 +228,15 @@ class OakCamera:
                 dt = frame.getTimestamp()  # datetime.timedelta
                 timestamp_us = dt // MICROSECOND
                 stream = self.stream_type
-                if timestamped_video:
-                    capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
-                    # Host receipt time is recorded only to measure transport delay.
-                    received_us = dai.Clock.now() // MICROSECOND
-                    self.bus.publish_bundle(f'{stream}_frame', {
-                        f'{stream}_seq': [seq_num, timestamp_us],
-                        stream: frame.getData().tobytes(),
-                        f'{stream}_received_us': received_us,
-                        f'{stream}_capture_time_us': capture_time_us,
-                    }, input_derived=False)
-                else:
-                    self.bus.publish(f'{stream}_seq', [seq_num, timestamp_us])
-                    self.bus.publish(stream, frame.getData().tobytes())
+                capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
+                # Host receipt time is recorded only to measure transport delay.
+                received_us = dai.Clock.now() // MICROSECOND
+                self.bus.publish_bundle(f'{stream}_frame', {
+                    f'{stream}_seq': [seq_num, timestamp_us],
+                    stream: frame.getData().tobytes(),
+                    f'{stream}_received_us': received_us,
+                    f'{stream}_capture_time_us': capture_time_us,
+                }, input_derived=False)
 
         if self.cam_id:
             if cam_is_available(self.cam_id):
@@ -520,15 +509,11 @@ class OakCamera:
                             continue
                         dt = depth_frame.getTimestamp()
                         sequence_time = [seq_num, dt // MICROSECOND]
-                        if self.timestamped_depth:
-                            self.bus.publish_bundle('depth_frame', {
-                                'depth_seq': sequence_time,
-                                'depth': depth_frame.getCvFrame(),
-                                'depth_capture_time_us': self.bus.to_recording_time(dt) // MICROSECOND,
-                            }, input_derived=False)
-                        else:
-                            self.bus.publish('depth_seq', sequence_time)
-                            self.bus.publish('depth', depth_frame.getCvFrame())
+                        self.bus.publish_bundle('depth_frame', {
+                            'depth_seq': sequence_time,
+                            'depth': depth_frame.getCvFrame(),
+                            'depth_capture_time_us': self.bus.to_recording_time(dt) // MICROSECOND,
+                        }, input_derived=False)
 
                 # 3. Check Visual Odom
                 if self.is_visual_odom:

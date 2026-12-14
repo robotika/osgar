@@ -9,8 +9,6 @@
           "is_depth": true,
           "color_resolution": "THE_1080_P",
           "video_encoder": "h265",
-          "timestamped_video": true,
-          "timestamped_depth": true,
           "fps": 10
         }
       },
