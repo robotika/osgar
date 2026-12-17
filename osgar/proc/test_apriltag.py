@@ -68,6 +68,35 @@ class AprilTagTest(unittest.TestCase):
         bus.publish_bundle.assert_called_once_with(
             'result', {'apriltags': [[], []], 'image_time_us': 1_000_123}, input_derived=True)
 
+    def test_timed_video_matches_reordered_frames_to_camera_metadata(self):
+        bus = MagicMock()
+        node = AprilTag({'capture_timestamps': 'recording'}, bus)
+        node.detect_april_tags = MagicMock(return_value=[[], []])
+        node.codec = MagicMock()
+        first_frame, second_frame = MagicMock(pts=1), MagicMock(pts=2)
+        node.codec.decode.side_effect = [[], [second_frame, first_frame]]
+        for i in (1, 2):
+            node.time = timedelta(seconds=i)
+            node.on_timed_video({'video': b'access unit', 'sequence_time': [i + 10, i * 100],
+                                 'capture_time_us': i * 1_000_000 - 10})
+        results = [entry.args[1] for entry in bus.publish_bundle.call_args_list]
+        self.assertEqual([(r['image_time_us'], r['capture_time_us'], r['capture_sequence'], r['depthai_time_us'])
+                          for r in results], [(2_000_000, 1_999_990, 12, 200), (1_000_000, 999_990, 11, 100)])
+        node.codec.parse.assert_not_called()
+
+    def test_timed_video_accepts_individual_sequence_and_capture_fields(self):
+        bus = MagicMock()
+        node = AprilTag({'capture_timestamps': 'recording_only'}, bus)
+        node.detect_april_tags = MagicMock(return_value=[[], []])
+        node.codec = MagicMock()
+        node.codec.decode.return_value = [MagicMock(pts=1)]
+        node.time = timedelta(seconds=2)
+        node.on_timed_video({'video': b'access unit', 'sequence': 7, 'capture_time_us': 1_900_000})
+        bus.publish_bundle.assert_called_once_with('result', {
+            'apriltags': [[], []], 'image_time_us': 2_000_000,
+            'capture_time_us': 1_900_000, 'capture_sequence': 7,
+        }, input_derived=True)
+
     def test_detect_april_tags(self):
         config = {}
         bus = MagicMock()

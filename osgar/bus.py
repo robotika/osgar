@@ -150,6 +150,10 @@ class _BusHandler:
         else:
             self.out[output].append((receiver.queue, input))
 
+    def to_recording_time(self, timestamp):
+        """Convert a data timestamp on the host monotonic clock."""
+        return self.logger.to_recording_time(timestamp)
+
     def _encode(self, channel, data):
         stream_id = self.stream_id[channel]  # local maping of indexes
         if stream_id in self.no_output:

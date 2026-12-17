@@ -2,6 +2,7 @@
     Osgar driver for Luxonis OAK cameras. (depthai v3)
     https://www.luxonis.com/
 """
+from datetime import timedelta
 from threading import Thread
 from pathlib import Path
 import logging
@@ -11,6 +12,7 @@ import numpy as np
 
 
 g_logger = logging.getLogger(__name__)
+MICROSECOND = timedelta(microseconds=1)
 
 # ----------- oak_camera_v2.py copy & paste ----------------
 g_resolution_dic = {
@@ -60,18 +62,26 @@ class OakCamera:
         self.bus = bus
 
         compress_depth_stream = config.get('compress_depth_stream', True)
-        self.bus.register('depth:gz' if compress_depth_stream else 'depth',
-                          'color', 'orientation_list', 'detections', 'left_im', 'right_im',
-                          # *_seq streams are needed for output sync amd they are published BEFORE payload data
-                          'depth_seq', 'color_seq', 'detections_seq', 'left_im_seq', 'right_im_seq',
-                          'nn_mask:gz',
-                          'pose3d', 'gridmap',
-                          'redroad:gz', 'robotourist:gz')
+        outputs = ['depth:gz' if compress_depth_stream else 'depth',
+                   'color', 'orientation_list', 'detections', 'left_im', 'right_im',
+                   'detections_seq',
+                   'nn_mask:gz', 'pose3d', 'gridmap', 'redroad:gz', 'robotourist:gz']
+        bundles = {}
+        streams = ['color'] if config.get('is_color', False) else []
+        if config.get('is_stereo_images', False):
+            streams.extend(('left_im', 'right_im'))
+        if config.get('is_depth', False):
+            streams.append('depth')
+        for stream in streams:
+            metadata = [f'{stream}_sequence', f'{stream}_capture_time_us']
+            outputs.extend(metadata)
+            bundles[f'{stream}_frame'] = [stream, *metadata]
         self.imu_raw_data = config.get('imu_raw_data', False)
         # Raw samples and fused orientation can be enabled independently (DepthAI v3).
         self.imu_orientation = config.get('imu_orientation', True)
         if self.imu_raw_data:
-            self.bus.register('acc_raw_list', 'gyro_raw_list')
+            outputs.extend(('acc_raw_list', 'gyro_raw_list'))
+        self.bus.register(*outputs, bundles=bundles)
 
         self.is_color = config.get('is_color', False)
         self.is_depth = config.get('is_depth', False)
@@ -215,9 +225,13 @@ class OakCamera:
                 if self.subsample and seq_num % self.subsample != 0:
                     return
                 dt = frame.getTimestamp()  # datetime.timedelta
-                timestamp_us = ((dt.days * 24 * 3600 + dt.seconds) * 1000000 + dt.microseconds)
-                self.bus.publish(f"{self.stream_type}_seq", [seq_num, timestamp_us])
-                self.bus.publish(self.stream_type, frame.getData().tobytes())
+                stream = self.stream_type
+                capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
+                self.bus.publish_bundle(f'{stream}_frame', {
+                    stream: frame.getData().tobytes(),
+                    f'{stream}_sequence': seq_num,
+                    f'{stream}_capture_time_us': capture_time_us,
+                }, input_derived=False)
 
         if self.cam_id:
             if cam_is_available(self.cam_id):
@@ -443,10 +457,8 @@ class OakCamera:
                         processed_any = True
                         packet = nn_packets[-1]  # use latest packet
                         seq_num = packet.getSequenceNum()
-                        dt = packet.getTimestamp()
-                        timestamp_us = ((dt.days * 24 * 3600 + dt.seconds) * 1000000 + dt.microseconds)
-
                         if nn_family == 'YOLO':
+                            timestamp_us = self.bus.to_recording_time(packet.getTimestamp()) // MICROSECOND
                             detections = packet.detections
                             bbox_list = []
                             for detection in detections:
@@ -489,9 +501,12 @@ class OakCamera:
                         if self.subsample and seq_num % self.subsample != 0:
                             continue
                         dt = depth_frame.getTimestamp()
-                        timestamp_us = ((dt.days * 24 * 3600 + dt.seconds) * 1000000 + dt.microseconds)
-                        self.bus.publish("depth_seq", [seq_num, timestamp_us])
-                        self.bus.publish("depth", depth_frame.getCvFrame())
+                        capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
+                        self.bus.publish_bundle('depth_frame', {
+                            'depth': depth_frame.getCvFrame(),
+                            'depth_sequence': seq_num,
+                            'depth_capture_time_us': capture_time_us,
+                        }, input_derived=False)
 
                 # 3. Check Visual Odom
                 if self.is_visual_odom:

@@ -12,6 +12,7 @@ dependencies = [
 [project.optional-dependencies]
 tools = ["opencv-python>=3", "Pygame"]
 apriltag = ["opencv-python>=4.7", "numpy", "av>=15.1"]
+oak = ["depthai==3.6.1", "numpy"]
 zmq = ["pyzmq"]
 
 [tool.black]
