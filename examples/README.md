@@ -19,6 +19,13 @@ to an application through the OSGAR bus. It demonstrates async message handlers,
 event-loop startup, and connection cleanup using `osgar.asyncnode.AsyncNode`.
 It runs locally without extra hardware or an external server.
 
+AprilTag detection bundles
+--------------------------
+
+The [AprilTag bundle example](apriltag_bundle/README.md) runs the detector on a
+generated JPEG, records the source image timestamp with the detections, and
+replays the result through a link that renames the detection field.
+
 
 SICK Robot Day 2018 (sick2018)
 ------------------------------
