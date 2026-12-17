@@ -18,7 +18,7 @@
       }
     },
     "links": [
-      ["oak.color_frame[color,color_seq]", "tag.timed_video[video,sequence_time]"]
+      ["oak.color_frame[color,color_sequence,color_capture_time_us]", "tag.timed_video[video,sequence,capture_time_us]"]
     ]
   }
 }

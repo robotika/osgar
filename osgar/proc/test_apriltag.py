@@ -84,6 +84,19 @@ class AprilTagTest(unittest.TestCase):
                           for r in results], [(2_000_000, 1_999_990, 12, 200), (1_000_000, 999_990, 11, 100)])
         node.codec.parse.assert_not_called()
 
+    def test_timed_video_accepts_individual_sequence_and_capture_fields(self):
+        bus = MagicMock()
+        node = AprilTag({'capture_timestamps': 'recording_only'}, bus)
+        node.detect_april_tags = MagicMock(return_value=[[], []])
+        node.codec = MagicMock()
+        node.codec.decode.return_value = [MagicMock(pts=1)]
+        node.time = timedelta(seconds=2)
+        node.on_timed_video({'video': b'access unit', 'sequence': 7, 'capture_time_us': 1_900_000})
+        bus.publish_bundle.assert_called_once_with('result', {
+            'apriltags': [[], []], 'image_time_us': 2_000_000,
+            'capture_time_us': 1_900_000, 'capture_sequence': 7,
+        }, input_derived=True)
+
     def test_detect_april_tags(self):
         config = {}
         bus = MagicMock()

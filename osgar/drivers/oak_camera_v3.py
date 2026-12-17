@@ -64,19 +64,18 @@ class OakCamera:
         compress_depth_stream = config.get('compress_depth_stream', True)
         outputs = ['depth:gz' if compress_depth_stream else 'depth',
                    'color', 'orientation_list', 'detections', 'left_im', 'right_im',
-                   'depth_seq', 'color_seq', 'detections_seq', 'left_im_seq', 'right_im_seq',
+                   'detections_seq',
                    'nn_mask:gz', 'pose3d', 'gridmap', 'redroad:gz', 'robotourist:gz']
         bundles = {}
-        if config.get('is_depth', False):
-            outputs.append('depth_capture_time_us')
-            bundles['depth_frame'] = ['depth_seq', 'depth', 'depth_capture_time_us']
         streams = ['color'] if config.get('is_color', False) else []
         if config.get('is_stereo_images', False):
             streams.extend(('left_im', 'right_im'))
+        if config.get('is_depth', False):
+            streams.append('depth')
         for stream in streams:
-            timing = [f'{stream}_received_us', f'{stream}_capture_time_us']
-            outputs.extend(timing)
-            bundles[f'{stream}_frame'] = [f'{stream}_seq', stream, *timing]
+            metadata = [f'{stream}_sequence', f'{stream}_capture_time_us']
+            outputs.extend(metadata)
+            bundles[f'{stream}_frame'] = [stream, *metadata]
         self.imu_raw_data = config.get('imu_raw_data', False)
         # Raw samples and fused orientation can be enabled independently (DepthAI v3).
         self.imu_orientation = config.get('imu_orientation', True)
@@ -228,13 +227,9 @@ class OakCamera:
                 dt = frame.getTimestamp()  # datetime.timedelta
                 stream = self.stream_type
                 capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
-                # Host receipt time is recorded only to measure transport delay.
-                received_us = self.bus.to_recording_time(dai.Clock.now()) // MICROSECOND
                 self.bus.publish_bundle(f'{stream}_frame', {
-                    f'{stream}_seq': [seq_num, capture_time_us],
                     stream: frame.getData().tobytes(),
-                    f'{stream}_received_us': received_us,
-                    # Duplicate the timestamp in *_seq so links can select the scalar.
+                    f'{stream}_sequence': seq_num,
                     f'{stream}_capture_time_us': capture_time_us,
                 }, input_derived=False)
 
@@ -508,8 +503,8 @@ class OakCamera:
                         dt = depth_frame.getTimestamp()
                         capture_time_us = self.bus.to_recording_time(dt) // MICROSECOND
                         self.bus.publish_bundle('depth_frame', {
-                            'depth_seq': [seq_num, capture_time_us],
                             'depth': depth_frame.getCvFrame(),
+                            'depth_sequence': seq_num,
                             'depth_capture_time_us': capture_time_us,
                         }, input_derived=False)
 

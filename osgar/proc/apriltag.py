@@ -102,11 +102,15 @@ class AprilTag(Node):
         """Decode one complete HEVC access unit with its camera sequence and time."""
         if not self.capture_timestamps:
             raise ValueError('timed_video requires capture_timestamps')
-        sequence, capture_time_us = data['sequence_time']
         depthai_time_us = None
-        if self.capture_timestamps == 'recording':
-            # Earlier experiment logs kept the raw clock in sequence_time.
-            depthai_time_us = capture_time_us
+        if 'sequence_time' in data:
+            # Earlier experiment logs delivered the sequence and timestamp as a pair.
+            sequence, capture_time_us = data['sequence_time']
+            if self.capture_timestamps == 'recording':
+                depthai_time_us = capture_time_us
+                capture_time_us = data['capture_time_us']
+        else:
+            sequence = data['sequence']
             capture_time_us = data['capture_time_us']
         packet = av.Packet(data['video'])
         self.video_packet_id += 1
