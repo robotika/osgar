@@ -26,6 +26,10 @@ The [AprilTag bundle example](apriltag_bundle/README.md) runs the detector on a
 generated JPEG, records the source image timestamp with the detections, and
 replays the result through a link that renames the detection field.
 
+The [OAK-D capture timestamp example](oak_capture_timestamp/README.md) tracks
+the camera sequence number and acquisition time through HEVC decoding and
+AprilTag detection.
+
 
 SICK Robot Day 2018 (sick2018)
 ------------------------------
