@@ -51,13 +51,20 @@ def bundle_values(members, data):
     return tuple(data[member] for member in members)
 
 
-def write_manifest(logger, name, members, dt=None):
-    logger.write(0, repr({'bundles': {name: list(members)}}).encode('ascii'), dt=dt)
+# v0 marker: ordinary 8-byte packet header plus MessagePack nil.
+BUNDLE_MARKER = b'\xc0'
 
 
-def write_batch(logger, name, packets, suppressed, dt=None):
+def write_manifest(logger, name, members, suppressed, dt=None):
+    marker_id = logger.register(name, dt=dt)
+    manifest = {'bundles': {name: list(members)}, 'null': list(suppressed)}
+    logger.write(0, repr(manifest).encode('ascii'), dt=dt)
+    return marker_id
+
+
+def write_batch(logger, marker_id, packets, dt=None):
     with logger.lock:
-        dt = logger.write(0, repr({'bundle': name, 'null': list(suppressed)}).encode('ascii'), dt=dt)
+        dt = logger.write(marker_id, BUNDLE_MARKER, dt=dt)
         for stream_id, data in packets:
             logger.write(stream_id, data, dt=dt)
     return dt

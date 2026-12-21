@@ -99,6 +99,7 @@ class _Router:
         self.stream_id = dict()
         self.bundles = {}
         self.bundle_subscriptions = {}
+        self.bundle_ids = {}
         self.listening = set()
         self.stopping = datetime.timedelta()
         self.no_output = set()
@@ -174,8 +175,12 @@ class _Router:
             registry = {}
             for name, members in register_bundles(outputs, registry, definitions):
                 full_name = f'{node_name}.{name}'
-                self.bundles[full_name.encode('ascii')] = members
-                write_manifest(self.logger, full_name, [f'{node_name}.{m}' for m in members])
+                source = full_name.encode('ascii')
+                self.bundles[source] = members
+                fields = [f'{node_name}.{m}' for m in members]
+                suppressed = [m for m, field in zip(members, fields)
+                              if self.stream_id[field.encode('ascii')] in self.no_output]
+                self.bundle_ids[source] = write_manifest(self.logger, full_name, fields, suppressed)
             if self.nodes.keys() == nodes:
                 return
         raise RuntimeError("unexpected stop")
@@ -272,16 +277,15 @@ class _Router:
         if len(values) != len(members):
             raise ValueError(f'Wrong number of members for {source}')
         sources = [sender + b'.' + member.encode('ascii') for member in members]
-        packets, suppressed = [], []
-        for member, link, raw in zip(members, sources, values):
+        packets = []
+        for link, raw in zip(sources, values):
             stream_id = self.stream_id[link]
             if stream_id in self.no_output:
                 raw = serialize(None)
-                suppressed.append(member)
             elif stream_id in self.compressed_output:
                 raw = compress(raw)
             packets.append((stream_id, raw))
-        dt = write_batch(self.logger, source.decode('ascii'), packets, suppressed, dt=self.now())
+        dt = write_batch(self.logger, self.bundle_ids[source], packets, dt=self.now())
         for link, raw in zip(sources, values):
             for receiver, channel in self.subscriptions.get(link, ()):
                 self.send(receiver, b'listen', dt, channel, raw)

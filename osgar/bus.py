@@ -89,6 +89,7 @@ class _BusHandler:
         self.stream_id = {}
         self.bundles = {}
         self.bundle_links = {}
+        self.bundle_ids = {}
         self.finished = threading.Event()
         self.closed = False
         self.stop_requested = stop_requested if stop_requested is not None else threading.Event()
@@ -101,14 +102,15 @@ class _BusHandler:
         self._delay_count = 0
         self._delay_peak = None
 
-    def register(self, *outputs, bundles=None):
+    def register(self, *outputs, bundles=None, dt=None):
         for name_and_type in outputs:
             o = name_and_type.split(':')[0]  # keep only prefixes
             if o in self.bundles:
                 raise ValueError(f'Stream collides with bundle: {o}')
             if o in self.stream_id:
                 continue
-            idx = self.logger.register(f'{self.name}.{o}')
+            stream = f'{self.name}.{o}'
+            idx = self.logger.register(stream) if dt is None else self.logger.register(stream, dt=dt)
             self.stream_id[o] = idx
             
             # Resolve configuration overrides if provided
@@ -134,8 +136,9 @@ class _BusHandler:
 
         for name, members in register_bundles(self.stream_id, self.bundles, bundles):
             self.bundle_links[name] = []
-            write_manifest(self.logger, f'{self.name}.{name}',
-                           [f'{self.name}.{member}' for member in members])
+            suppressed = [m for m in members if self.stream_id[m] in self.no_output]
+            self.bundle_ids[name] = write_manifest(
+                self.logger, f'{self.name}.{name}', [f'{self.name}.{m}' for m in members], suppressed, dt=dt)
 
     def connect(self, output, receiver, input):
         output, selected = endpoint(output)
@@ -206,15 +209,14 @@ class _BusHandler:
         values = bundle_values(members, data)
         packets = [(self.stream_id[m], self._encode(m, value))
                    for m, value in zip(members, values)]
-        suppressed = [m for m in members if self.stream_id[m] in self.no_output]
-        return members, values, packets, suppressed
+        return members, values, packets
 
     def publish_bundle(self, name, data, *, input_derived=True):
-        members, values, packets, suppressed = self._prepare_bundle(name, data)
+        members, values, packets = self._prepare_bundle(name, data)
         with self.logger.lock:
             if self.closed:
                 raise BusShutdownException()
-            timestamp = write_batch(self.logger, f'{self.name}.{name}', packets, suppressed)
+            timestamp = write_batch(self.logger, self.bundle_ids[name], packets)
             self._report_delay(timestamp, name, input_derived)
             for member, value in zip(members, values):
                 self._dispatch(timestamp, member, value)
@@ -402,7 +404,7 @@ class LogBusHandlerInputsReaderOutputsWriter(LogBusHandlerInputsOnly):
         for output in outputs:
             if output.split(':', 1)[0] not in self.outputs.values():
                 print('Warning - not defined output times for new stream:', (output, self.outputs))
-        self.output_bus.register(*outputs, bundles=bundles)
+        self.output_bus.register(*outputs, bundles=bundles, dt=self.time)
 
     def publish(self, channel, data, *, input_derived=True):
         self.writer.write(self.output_bus.stream_id[channel],
@@ -410,8 +412,8 @@ class LogBusHandlerInputsReaderOutputsWriter(LogBusHandlerInputsOnly):
         return self.time
 
     def publish_bundle(self, name, data, *, input_derived=True):
-        _, _, packets, suppressed = self.output_bus._prepare_bundle(name, data)
-        return write_batch(self.writer, f'{self.output_bus.name}.{name}', packets, suppressed, dt=self.time)
+        _, _, packets = self.output_bus._prepare_bundle(name, data)
+        return write_batch(self.writer, self.output_bus.bundle_ids[name], packets, dt=self.time)
 
 
 if __name__ == "__main__":

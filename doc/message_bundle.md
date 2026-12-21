@@ -12,7 +12,7 @@
 >   * **Subscribers**: Choose what they want in `config.json`:
 >     * Standard/legacy nodes link to single channels: `["camera.color", "viewer.image"]` $\rightarrow$ receives only `img`.
 >     * Bundle-aware nodes link to the bundle: `["camera.rgbd", "detector.rgbd"]` $\rightarrow$ receives atomic `{'color': img, 'depth': depth}`.
->   * **Zero Log Redundancy**: Data is logged once under individual streams with identical microsecond timestamps; Stream 0 stores the bundle manifest and a marker for each publication. Existing single-stream readers still see the individual payloads.
+>   * **Zero Log Redundancy**: Data is logged once under individual streams with identical microsecond timestamps; Stream 0 stores the manifest once. Each publication adds a 9-byte marker on the bundle stream. Existing single-stream readers still see the individual payloads.
 >   * **Camera Pose Example**: For fixed cameras, publish constant `mount_pose` per frame in the bundle. Storage overhead is small relative to typical image payloads, but guarantees all vision nodes (fixed or steered PTZ) use the same `image` and `pose` dictionary fields without code changes.
 >   * **Consumer Contract**: Standard bundles use documented dictionary keys shared by producers. Section 8 retains alternative mappings for future discussion.
 
@@ -232,23 +232,95 @@ For legacy nodes receiving individual channels, their handlers (`on_image`, `on_
 
 ---
 
-### 4.5 Logfile Storage & Zero-Redundancy Mechanism
+### 4.5 Frozen bundle log format (v0)
 
-1. **Stream Registration in Stream 0 (INFO)**:
-   In `LogWriter.register`, Stream 0 records stream names as it does today:
-   ```python
-   {'names': ['camera.color', 'camera.depth', 'camera.infra']}
-   ```
-   When a bundle is registered, `LogWriter` writes the manifest to Stream 0:
-   ```python
-   {'bundles': {'camera.rgbd': ['camera.color', 'camera.depth']}}
-   ```
-   *Note:* Existing `lookup_stream_names()` ignores any Stream 0 dictionary that does not have the `'names'` key. Thus, this addition causes zero parse errors in legacy readers.
+**Compatibility commitment.** The existing on-disk bundle encoding is v0.
+There is no version byte or extra file header. Readers must continue to accept
+these recordings. An incompatible successor needs a distinct discriminator and
+a v0 read path. This commitment covers log framing across threaded recording,
+ZMQ recording and regenerated logs. It leaves the live transport and individual
+driver schemas free to evolve.
 
-2. **Per-Publication Marker**:
-   Write a Stream 0 record such as `{'bundle': 'camera.rgbd'}` immediately before the constituent packets. The manifest determines the packet count and order. The marker also lists any members suppressed by `:null` so replay can distinguish suppression from a legitimate `None` value. The marker and all member packets share one timestamp and are written under the logger lock. Each marker begins a distinct publication, including when two publications share a timestamp or a standalone publish has that timestamp.
-3. **Packet Writing and Compatibility**:
-   Store payloads in their ordinary streams using the configured per-stream modifiers. A legacy single-stream reader can still select `camera.color` or `camera.depth`. The marker adds metadata but does not duplicate payloads. Register schemas before any data packets, and keep the existing command-line, configuration, and stream-name records in their established order.
+#### Container and records
+
+Bundles use the existing OSGAR `Pyr\x00` container. The file header, command
+line, configuration and stream-name records retain their existing formats.
+On the usual little-endian hosts, each physical record starts with an 8-byte
+header (`<IHH` in Python struct notation) followed by the indicated payload.
+
+| Field | Encoding |
+| --- | --- |
+| Time | Four little-endian bytes, elapsed microseconds modulo 2³² |
+| Stream ID | Two native-endian bytes, 0 for metadata and 1-based indexes into the names list for data |
+| Payload length | Two native-endian bytes, excluding the header |
+
+A length of 65535 means another chunk follows with the same time and stream ID.
+The final chunk is shorter, including a zero-length terminator for exact
+multiples of 65535. Count **logical records** after reassembly.
+
+#### Manifest in Stream 0
+
+Register a dedicated stream for the bundle after registering its members.
+Write one manifest per bundle before the first data record. For example,
+the following two Stream 0 records assign stream ID 3 to `camera.rgbd`
+and define its member order.
+
+```python
+{'names': ['camera.color', 'camera.depth', 'camera.rgbd']}
+{'bundles': {'camera.rgbd': ['camera.color', 'camera.depth']}, 'null': []}
+```
+
+The manifest uses an ASCII Python dictionary literal with the key order
+shown above and no trailing newline. Accumulate manifests across the header.
+The bundle and member names are fully qualified. The `null` list contains
+local member names in manifest order after applying configuration overrides.
+For example, `depth:null` gives `'null': ['depth']`. Suppression is fixed at
+registration. A suppressed member still occupies its position and contains
+MessagePack nil. A genuine `None` has the same payload and is absent from
+the suppression list.
+
+#### Publication on the bundle stream
+
+Write one ordinary record on the bundle's own stream with a one-byte
+MessagePack nil payload (hex `c0`). This costs **9 bytes per publication**.
+For stream ID 3 at 1,000,000 microseconds on a little-endian host the full
+marker is `40 42 0f 00 03 00 01 00 c0`. Identify markers by the stream ID
+declared through the manifest and names table. A nil value on an ordinary
+stream is just data.
+
+Immediately follow the marker with exactly one logical record per member
+in manifest order. The marker and all members share one publication timestamp.
+No other records may intervene. Member payloads retain the ordinary OSGAR
+serialization and per-stream compression rules. Link selections and aliases
+never change the recorded order. Stream 0 receives no per-publication record.
+
+#### Publication boundaries and migration
+
+A producer may publish any member independently. An unmarked data record
+outside a batch is a standalone publication, even at the same timestamp as
+a batch. Never infer a bundle from timestamps. For example, a 30 Hz color
+stream can include 10 RGB-D publications and 20 standalone color publications
+per second. An RGB-D subscriber receives only the 10 marked publications.
+
+Check member IDs and times before delivering a batch. Never deliver a partial
+batch. Tools that remove streams must also account for their markers and
+manifests. Copying all metadata while deleting member records breaks framing.
+
+Replay also reads experimental logs with no dedicated bundle ID. They use
+a Stream 0 marker such as `{'bundle': 'camera.rgbd', 'null': []}` with
+per-publication suppression. No conversion is needed for these recordings.
+Older readers can still extract ordinary member streams from v0 logs.
+Reconstructing whole bundles requires a reader that understands v0.
+
+Read each recording's manifest
+to determine its fields. For example, earlier OAK logs contain `oak.color_seq`
+and `oak.color_received_us`, while newer ones contain `oak.color_sequence`
+and `oak.color_capture_time_us`. Consumers may need different links or a
+payload adapter. A host receipt time cannot substitute for a capture time.
+Older unmarked logs remain readable as individual streams.
+
+The fixed byte examples in `osgar/test_bundle.py` guard both reading and
+writing v0. Preserve these examples when adding future formats.
 
 ---
 
@@ -426,18 +498,10 @@ The AprilTag demo in `examples/apriltag_bundle/` uses JPEG inputs, which have on
   - Complete the log batch, then enqueue constituent deliveries in manifest order. Enqueue the complete bundle as one event per bundle subscriber and return the timestamp.
   - Atomic delivery refers to a whole bundle in one event for a bundle subscriber. Constituent subscribers receive separate events, and the log reader may encounter a partial final batch after interruption.
 
-#### 1.2 `osgar/logger.py`: Bundle Manifest in Stream 0
-* Add `register_bundle(bundle_name, stream_names)` to `LogWriter`:
-  ```python
-  def register_bundle(self, bundle_name, stream_names, dt=None):
-      with self.lock:
-          self.bundles[bundle_name] = stream_names
-          self.write(stream_id=INFO_STREAM_ID,
-                     data=bytes(str({'bundles': self.bundles}), encoding='ascii'),
-                     dt=dt)
-  ```
-* Ensure `lookup_stream_names()` and other tools safely ignore non-`names` dicts in Stream 0.
-* Add helper `lookup_stream_bundles(filename)` to extract bundle metadata.
+#### 1.2 `osgar/bundle.py` and `osgar/bundle_replay.py`
+* Register the dedicated marker stream and write the Stream 0 manifest once as specified in Section 4.5.
+* Resolve marker IDs from the names table and manifests. Keep the experimental Stream 0 marker reader for older logs.
+
 
 ---
 

@@ -1,11 +1,17 @@
 """Decode marked publications before projecting them onto replay links."""
 
 import logging
+from typing import NamedTuple
 
-from osgar.bundle import endpoint, metadata, projection
+from osgar.bundle import BUNDLE_MARKER, endpoint, metadata, projection
 from osgar.lib.serialize import deserialize
 
 logger = logging.getLogger(__name__)
+
+
+class Manifest(NamedTuple):
+    fields: tuple
+    suppressed: frozenset
 
 
 def read_header(reader):
@@ -13,17 +19,21 @@ def read_header(reader):
     for _, stream_id, raw in reader:
         if stream_id != 0:
             break
-        bundles.update(metadata(raw).get('bundles', {}))
+        info = metadata(raw)
+        for name, fields in info.get('bundles', {}).items():
+            bundles[name] = Manifest(tuple(fields), frozenset(info.get('null', ())))
     return bundles
 
 
 class BundleReplay:
     def __init__(self, names, manifests, module, links, *, strict):
         ids = {name: i for i, name in enumerate(names, 1)}
-        self.manifests = {name: tuple(ids[field] for field in fields)
-                          for name, fields in manifests.items()}
-        self.members = {name: tuple(field.split('.', 1)[1] for field in fields)
-                        for name, fields in manifests.items()}
+        self.markers = {ids[name]: name for name in manifests if name in ids}
+        self.manifests = manifests
+        self.member_ids = {name: tuple(ids[field] for field in manifest.fields)
+                           for name, manifest in manifests.items()}
+        self.members = {name: tuple(field.split('.', 1)[1] for field in manifest.fields)
+                        for name, manifest in manifests.items()}
         self.inputs = {}
         self.outputs = {}
         self.direct = {}
@@ -53,7 +63,7 @@ class BundleReplay:
             self.inputs[key] = 'shutdown'
             self.direct.setdefault(shutdown, []).append(key)
         for name, stream_id in ids.items():
-            if name.startswith(module + '.'):
+            if name not in manifests and name.startswith(module + '.'):
                 self.outputs[stream_id] = name.split('.', 1)[1]
         for name in manifests:
             if name.startswith(module + '.'):
@@ -64,17 +74,25 @@ class BundleReplay:
         for dt, stream_id, raw in reader:
             if duration is not None and dt.total_seconds() > duration:
                 break
-            if stream_id != 0:
+            if stream_id in self.markers:
+                name = self.markers[stream_id]
+                if raw != BUNDLE_MARKER:
+                    raise ValueError(f'Invalid bundle marker {name} at {dt}')
+                suppressed = self.manifests[name].suppressed
+            elif stream_id == 0:
+                # Experimental recordings stored suppression on each Stream 0 marker.
+                marker = metadata(raw)
+                name = marker.get('bundle')
+                if name is None:
+                    continue
+                suppressed = set(marker.get('null', ()))
+            else:
                 if self.strict and stream_id in self.outputs:
                     yield dt, stream_id, deserialize(raw)
                 for key in self.direct.get(stream_id, ()):
                     yield dt, key, deserialize(raw)
                 continue
-            marker = metadata(raw)
-            name = marker.get('bundle')
-            if name is None:
-                continue
-            members = self.manifests[name]
+            members = self.member_ids[name]
             own_output = self.strict and name in self.outputs
             packets = []
             for member in members:
@@ -90,7 +108,6 @@ class BundleReplay:
             if not (own_output or name in self.projected or any(m in self.direct for m in members)):
                 continue
             values = [deserialize(packet) for packet in packets]
-            suppressed = set(marker.get('null', ()))
             if own_output:
                 yield dt, name, {m: v for m, v in zip(self.members[name], values) if m not in suppressed}
             for member, value in zip(members, values):

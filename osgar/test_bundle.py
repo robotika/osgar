@@ -51,6 +51,63 @@ class BundleTest(unittest.TestCase):
         self.addCleanup(instance.bus.reader.close)
         return instance.bus
 
+    def test_frozen_v0_log(self):
+        # Independent little-endian fixture. Keep these bytes fixed across writer changes.
+        from datetime import datetime, timezone
+        from pathlib import Path
+        import sys
+
+        if sys.byteorder != 'little':
+            self.skipTest('OSGAR container uses native byte order for stream IDs and lengths')
+        header = (
+            b'Pyr\x00\xea\x07\x01\x02\x03\x04\x05\x00\x00\x00\x00\x00'
+            b"\x00\x00\x00\x00\x00\x00\x12\x00{'names': ['p.a']}"
+            b"\x00\x00\x00\x00\x00\x00\x19\x00{'names': ['p.a', 'p.b']}"
+        )
+        legacy = header + b"\x00\x00\x00\x00\x00\x00\x25\x00{'bundles': {'p.ab': ['p.a', 'p.b']}}"
+        header += b"\x00\x00\x00\x00\x00\x00\x21\x00{'names': ['p.a', 'p.b', 'p.ab']}"
+        manifests = [
+            b"\x00\x00\x00\x00\x00\x00\x31\x00{'bundles': {'p.ab': ['p.a', 'p.b']}, 'null': []}",
+            b"\x00\x00\x00\x00\x00\x00\x34\x00{'bundles': {'p.ab': ['p.a', 'p.b']}, 'null': ['b']}",
+        ]
+        marker_v0 = b'\x04\x03\x02\x01\x03\x00\x01\x00\xc0'
+        dt = timedelta(microseconds=0x01020304)
+        for suppressed, marker in [
+            (False, b"\x04\x03\x02\x01\x00\x00\x1e\x00{'bundle': 'p.ab', 'null': []}"),
+            (True, b"\x04\x03\x02\x01\x00\x00\x21\x00{'bundle': 'p.ab', 'null': ['b']}"),
+        ]:
+            with self.subTest(suppressed=suppressed):
+                payload = (
+                    b'\x04\x03\x02\x01\x01\x00\x01\x00\x07'
+                    b'\x04\x03\x02\x01\x02\x00\x01\x00\xc0'
+                    b'\x04\x03\x02\x01\x01\x00\x01\x00\x08'
+                )
+                fixture = header + manifests[suppressed] + marker_v0 + payload
+                for recording in (legacy + marker + payload, fixture):
+                    Path(self.logfile).write_bytes(recording)
+                    with LogReader(self.logfile) as reader:
+                        definitions = read_header(reader)
+                    plan = BundleReplay(lookup_stream_names(self.logfile), definitions, 'p', [], strict=True)
+                    with LogReader(self.logfile) as reader:
+                        expected = {'a': 7} if suppressed else {'a': 7, 'b': None}
+                        self.assertEqual(list(plan.events(reader)), [(dt, 'p.ab', expected), (dt, 1, 8)])
+
+                start = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+                with LogWriter(filename=self.regenerated, start_time=start) as writer:
+                    write = writer.write
+
+                    def fixed_write(stream_id, data, dt=None):
+                        return write(stream_id, data, dt=now if dt is None else dt)
+
+                    now = timedelta()
+                    with patch.object(writer, 'write', side_effect=fixed_write):
+                        producer = Bus(writer).handle('p')
+                        producer.register('a', 'b:null' if suppressed else 'b', bundles={'ab': ['a', 'b']})
+                        now = dt
+                        producer.publish_bundle('ab', {'b': 9 if suppressed else None, 'a': 7})
+                        producer.publish('a', 8)
+                self.assertEqual(Path(self.regenerated).read_bytes(), fixture)
+
     def test_round_trip_with_equal_timestamps(self):
         with LogWriter(filename=self.logfile, note='bundle test') as writer:
             writer.write(0, repr(self.config).encode('ascii'))
@@ -96,7 +153,7 @@ class BundleTest(unittest.TestCase):
         plan = BundleReplay(names, manifests, 'stereo', self.links, strict=True)
         with LogReader(self.regenerated) as reader:
             inputs = LogBusHandler(reader, plan.inputs, plan.outputs, events=plan.events(reader))
-            self.assertEqual(inputs.listen()[1:], expected_batch[0][1:])
+            self.assertEqual(inputs.listen(), (timedelta(), 'raw', b'A'))
             self.assertEqual(inputs.listen()[1:], expected_batch[1][1:])
 
     def test_null_member_and_truncation(self):

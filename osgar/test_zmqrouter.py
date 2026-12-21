@@ -194,6 +194,11 @@ class Test(unittest.TestCase):
         with osgar.logger.LogReader(filename, only_stream_id=stream_id) as reader:
             data = [osgar.lib.serialize.deserialize(raw) for _, _, raw in reader]
         self.assertEqual(data, [[b'C', b'A']])
+        marker_id = osgar.logger.lookup_stream_id(filename, 'oak.triplet')
+        with osgar.logger.LogReader(filename) as reader:
+            records = list(reader)
+        self.assertEqual([raw for _, sid, raw in records if sid == marker_id], [b'\xc0'])
+        self.assertFalse(any(raw.startswith(b"{'bundle':") for _, sid, raw in records if sid == 0))
 
     def test_noop(self):
         config = {
