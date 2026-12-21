@@ -156,6 +156,22 @@ class BundleTest(unittest.TestCase):
             self.assertEqual(inputs.listen(), (timedelta(), 'raw', b'A'))
             self.assertEqual(inputs.listen()[1:], expected_batch[1][1:])
 
+    def test_metadata_only_replay_skips_compressed_image(self):
+        with LogWriter(filename=self.logfile) as writer:
+            oak = Bus(writer).handle('oak')
+            oak.register('depth:gz', 'seq', 'time', bundles={'frame': ['depth', 'seq', 'time']})
+            dt = oak.publish_bundle('frame', {'depth': b'image', 'seq': 3, 'time': 100})
+        names = lookup_stream_names(self.logfile)
+        with LogReader(self.logfile) as reader:
+            manifests = read_header(reader)
+        links = [('oak.seq', 'app.seq'), ('oak.frame[time,seq]', 'app.meta[t,s]')]
+        for strict in (True, False):
+            plan = BundleReplay(names, manifests, 'app', links, strict=strict)
+            with LogReader(self.logfile) as reader, patch('osgar.bundle_replay.deserialize', wraps=deserialize) as decode:
+                events = [(ts, plan.inputs[key], value) for ts, key, value in plan.events(reader)]
+            self.assertEqual(events, [(dt, 'seq', 3), (dt, 'meta', {'t': 100, 's': 3})])
+            self.assertEqual(decode.call_count, 2)
+
     def test_null_member_and_truncation(self):
         with LogWriter(filename=self.logfile, note='null bundle') as writer:
             writer.write(0, repr(self.config).encode('ascii'))

@@ -69,6 +69,16 @@ class BundleReplay:
             if name.startswith(module + '.'):
                 self.outputs[name] = name.split('.', 1)[1]
 
+        # Direct and projected links can share members. Decode each required value once.
+        self.required = {}
+        for name, members in self.member_ids.items():
+            required = {i for i, member in enumerate(members) if member in self.direct}
+            for _, indexes, _ in self.projected.get(name, ()):
+                required.update(indexes)
+            if strict and name in self.outputs:
+                required.update(range(len(members)))
+            self.required[name] = required
+
     def events(self, reader, duration=None):
         reader = iter(reader)
         for dt, stream_id, raw in reader:
@@ -105,9 +115,10 @@ class BundleReplay:
                 if packet[:2] != (dt, member):
                     raise ValueError(f'Invalid bundle {name} at {dt}: expected stream {member}')
                 packets.append(packet[2])
-            if not (own_output or name in self.projected or any(m in self.direct for m in members)):
+            required = self.required[name]
+            if not required:
                 continue
-            values = [deserialize(packet) for packet in packets]
+            values = [deserialize(packet) if i in required else None for i, packet in enumerate(packets)]
             if own_output:
                 yield dt, name, {m: v for m, v in zip(self.members[name], values) if m not in suppressed}
             for member, value in zip(members, values):
