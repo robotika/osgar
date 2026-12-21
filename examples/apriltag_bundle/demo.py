@@ -23,6 +23,11 @@ class TagImage(Node):
 
 
 class ResultPrinter(Node):
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        # The ZMQ router waits for every node to register, including input-only nodes.
+        bus.register()
+
     def on_result(self, data):
         print(f"AprilTag IDs {data['detections'][0]}, image time {data['image_time_us']} us, "
               f"result time {self.time}", flush=True)

@@ -12,7 +12,9 @@ class AprilTagTest(unittest.TestCase):
     def test_latest_skips_backlogged_images_without_moving_cutoff(self):
         bus = MagicMock()
         node = AprilTag({'latest_only': True}, bus)
-        bus.register.assert_any_call('images_dropped')
+        bus.register.assert_called_once_with(
+            'targets', 'apriltags', 'image_time_us', 'images_dropped',
+            bundles={'result': ['apriltags', 'image_time_us']})
         node.detect_april_tags = MagicMock(return_value=[[], []])
         node.codec = MagicMock()
         frame = MagicMock()

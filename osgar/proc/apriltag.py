@@ -34,13 +34,14 @@ class AprilTag(Node):
             members += ['capture_time_us', 'capture_sequence']
         if self.capture_timestamps == 'recording':
             members.append('depthai_time_us')
-        bus.register('targets', *members, bundles={'result': members})
+        outputs = ['targets', *members]
+        if self.latest_only:
+            outputs.append('images_dropped')
+        bus.register(*outputs, bundles={'result': members})
         self.pending_video = OrderedDict()
         self.video_packet_id = 0
         self.images_dropped = 0
         self.processed_until = None
-        if self.latest_only:
-            bus.register('images_dropped')
         self.codec = av.CodecContext.create('hevc', 'r')  # h265
 
     def detect_april_tags(self, image):
