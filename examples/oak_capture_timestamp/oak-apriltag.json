@@ -14,7 +14,7 @@
       },
       "tag": {
         "driver": "osgar.proc.apriltag:AprilTag",
-        "init": {"capture_timestamps": "recording_only"}
+        "init": {"capture_timestamps": true}
       }
     },
     "links": [

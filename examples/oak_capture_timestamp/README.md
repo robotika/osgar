@@ -20,15 +20,16 @@ capture time in microseconds from the start of the log. For example,
 `color_capture_time_us`. Depth and the two stereo image streams use the
 same field layout with their respective stream names.
 
-Each AprilTag result carries `capture_time_us` and `capture_sequence`.
+Set `"capture_timestamps": true` on AprilTag and connect the OAK frame to
+`timed_video[video,sequence,capture_time_us]`. Each result then includes the
+decoded frame's recording-relative `capture_time_us` and `capture_sequence`.
+The default is `false` for ordinary JPEG and video inputs.
+
 The original encoded packet's bus timestamp is `image_time_us`. Subtract
 `image_time_us` from the result's log timestamp to measure the combined
 decoder buffering, queueing, and detector delay. Replay uses the recorded
-timestamps directly. The example uses `capture_timestamps: "recording_only"`.
-Older experiment logs keep their original interpretation during replay.
-With `capture_timestamps: true`, the result's capture timestamp is the raw
-DepthAI time. With `capture_timestamps: "recording"`, the result keeps
-both the mapped capture time and the raw `depthai_time_us`.
+timestamps directly. For three-field recordings with the old string setting,
+pass `--params tag.capture_timestamps=True` to replay.
 
 Enabled OAK video and depth streams always publish capture timestamps. Use a link such as
 `["oak.depth_frame[depth,depth_capture_time_us]", "consumer.depth_frame[depth,capture_time_us]"]`
