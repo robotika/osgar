@@ -27,6 +27,9 @@ class Node(Thread):
     def publish(self, channel, data):
         return self.bus.publish(channel, data)
 
+    def publish_bundle(self, name, data, *, input_derived=True):
+        return self.bus.publish_bundle(name, data, input_derived=input_derived)
+
     def listen(self):
         return self.bus.listen()
 
