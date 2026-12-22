@@ -135,6 +135,10 @@ def main():
     while module_instance.is_alive():
         module_instance.join(0.2)
 
+    # The worker already reported its traceback, but join() does not propagate failures.
+    if getattr(module_instance, '_run_error', None) is not None:
+        raise SystemExit(1)
+
     if not args.force:
         print("maximum delay:", module_instance.bus.max_delay)
 
