@@ -1,6 +1,25 @@
 # Changelog
 
-[Full Changelog](https://github.com/robotika/osgar/compare/v1.1.0...master)
+[Full Changelog](https://github.com/robotika/osgar/compare/v1.2.0...master)
+
+## [v1.2.0](https://github.com/robotika/osgar/tree/v1.2.0)
+[Full Changelog](https://github.com/robotika/osgar/compare/v1.1.0...v1.2.0)
+
+**osgar:**
+- Core & processing:
+  - Added `AsyncNode` for asyncio-based drivers, with lifecycle documentation and an echo example. The package now requires Python 3.7 or later (#1089)
+  - Added an AprilTag processing node that accepts JPEG images and supports tag families 16h5 and 36h11 (#1087)
+  - Included `osgar.platforms` and `osgar.proc` in the Python distribution (#1084, #1088)
+- Drivers & platforms:
+  - Added an RPLIDAR driver with optional device reset (#1086)
+  - Added a Basler STM stereo camera driver for color and depth recording (#1090)
+  - Added Linux MIDI recording and playback (#1095)
+  - Added optional raw IMU output on DepthAI v3 OAK cameras, independently of fused orientation, and fixed IR configuration on the OAK-D Lite (#1092)
+  - Made the PCAN driver interface configurable in JSON, including support for selecting SocketCAN (#1085)
+  - Exposed driving mode, front and rear bumper status, brake status, and gear on the Yuhesen FR-07 (#1081)
+  - Enabled repeated starts on Spider and switched to desired steering commands. Added configurable stopping timeout in `go` and `pose3d` support in `followpath` (#1056)
+- Logging:
+  - Added `osgar.logger --stream-format` to display stream indices, names, or both (#1082)
 
 ## [v1.1.0](https://github.com/robotika/osgar/tree/v1.1.0) (2026-07-17)
 [Full Changelog](https://github.com/robotika/osgar/compare/v1.0.0...v1.1.0)

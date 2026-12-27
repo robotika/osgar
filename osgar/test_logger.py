@@ -63,6 +63,17 @@ class LoggerStreamingTest(unittest.TestCase):
         t_parsed = parse_timedelta(binary)
         self.assertEqual(t_ref, t_parsed)
 
+    def test_convert_capture_timestamp_with_explicit_log_start(self):
+        utc_reference = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch('osgar.logger.datetime.datetime', TimeStandsStill(utc_reference)):
+                with patch('osgar.logger.time.monotonic_ns', side_effect=[100_000_000_000, 100_000_004_000]) as clock:
+                    with LogWriter(filename=str(Path(directory) / 'capture.log'),
+                                   start_time=utc_reference - timedelta(seconds=2)) as log:
+                        self.assertEqual(log.to_recording_time(timedelta(seconds=99, microseconds=2)),
+                                         timedelta(seconds=1))
+                        self.assertEqual(clock.call_count, 2)
+
     def test_writer_prefix(self):
         with LogWriter(prefix='tmp') as log:
             self.assertTrue(Path(log.filename).name.startswith('tmp'))

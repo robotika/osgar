@@ -38,7 +38,7 @@ OSGAR-based robots, including the "Matty twins," have successfully competed in t
 # Documentation
 
 For more detailed information, please refer to:
-*   [Technical Guide (English)](https://robotika.github.io/osgar/index.html)
+*   [Technical Guide (English)](https://robotika.github.io/osgar/)
 *   [Deep Dive for OSGAR Developers](doc/deep_dive.md)
 *   [Czech Guide (Průvodce OSGARem)](https://robotika.cz/guide/osgar/cs)
 

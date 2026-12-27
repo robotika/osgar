@@ -273,7 +273,7 @@ class CANSerial(Thread):
                 yield ret
             self.buf, packet = self.split_buffer(self.buf)  # i.e. process only existing buffer now
 
-    def slot_raw(self, timestamp, data):
+    def on_raw(self, data):
         try:
             if len(data) > 0:
                 self.buf += data
@@ -298,7 +298,7 @@ class CANSerial(Thread):
             self.ready = False
 
 
-    def slot_can(self, timestamp, data):
+    def on_can(self, data):
         if self.can_bridge_initialized:
             # at the moment is can serial just forwarding translation of raw packets
             msg_id, payload, flags = data
@@ -313,9 +313,9 @@ class CANSerial(Thread):
                 dt, channel, data = self.bus.listen()
                 self.time = dt
                 if channel == 'raw':
-                    self.slot_raw(dt, data)
+                    self.on_raw(data)
                 elif channel == 'can':
-                    self.slot_can(dt, data)
+                    self.on_can(data)
                 else:
                     assert False, channel  # unsupported input channel
         except BusShutdownException:

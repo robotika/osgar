@@ -5,20 +5,17 @@ with open("README.md", "r") as fh:
 
 setuptools.setup(
     name="osgar",
-    version="1.1.0",
+    version="1.2.0",
     install_requires=[
           'msgpack>=1.0.0',
       ],
-    extras_require={
-        'tools': ['opencv-python>=3', 'Pygame'],
-    },
     author="Robotika.cz",
     author_email="osgar@robotika.cz",
     description="Open Source Garden/Generic Autonomous Robot / Python library",
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/robotika/osgar",
-    python_requires=">=3.6",
+    python_requires=">=3.9",
     packages=['osgar', 'osgar.drivers', 'osgar.lib', 'osgar.tools', 'osgar.platforms', 'osgar.proc'],
     package_data={
         '': ['config/*.json'],

@@ -2,11 +2,24 @@ import unittest
 import tempfile
 import os
 import sys
+import subprocess
 from ast import literal_eval
+from types import SimpleNamespace
 
 from osgar.logger import LogWriter, LogReader
+from osgar.node import Node
 from osgar.replay import replay
 from osgar.lib.config import config_load
+from osgar.lib.serialize import serialize
+
+
+class Echo(Node):
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        bus.register('out')
+
+    def on_raw(self, data):
+        self.publish('out', data)
 
 
 class DummyDriver:
@@ -59,6 +72,46 @@ class ReplayTest(unittest.TestCase):
         with open(path, 'w') as f:
             json.dump(config, f)
         return path
+
+    def test_cli_exit_code_on_output_mismatch(self):
+        config = {'robot': {
+            'modules': {'echo': {'driver': 'osgar.test_replay:Echo'}},
+            'links': [['source.raw', 'echo.raw']],
+        }}
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, 'echo.log')
+            for expected, status in [(42, 0), (43, 1)]:
+                with self.subTest(expected=expected):
+                    with LogWriter(filename=filename, note='echo test') as log:
+                        log.write(0, repr(config).encode('ascii'))
+                        source = log.register('source.raw')
+                        output = log.register('echo.out')
+                        log.write(source, serialize(42))
+                        log.write(output, serialize(expected))
+                    result = subprocess.run(
+                        [sys.executable, '-m', 'osgar.replay', filename, '--module', 'echo'],
+                        capture_output=True, text=True, timeout=15)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    if status:
+                        self.assertIn('AssertionError', result.stderr)
+
+    def test_legacy_slot_link_replays_as_queued_input(self):
+        config = {'robot': {
+            'modules': {'dummy': {'driver': 'osgar.test_replay:DummyDriver'}},
+            'links': [['source.raw', 'dummy.slot_raw']],
+        }}
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, 'legacy.log')
+            with LogWriter(filename=filename, note='legacy slot') as log:
+                log.write(0, repr(config).encode('ascii'))
+                stream = log.register('source.raw')
+                timestamp = log.write(stream, serialize(b'payload'))
+            for force in (False, True):
+                args = SimpleNamespace(logfile=filename, module='dummy', config=None,
+                                       debug=False, ignore=None, force=force, duration=None, output=None)
+                node = replay(args)
+                with node.bus.reader:
+                    self.assertEqual(node.bus.listen(), (timestamp, 'raw', b'payload'))
 
     def test_replay_default_config(self):
         config = {

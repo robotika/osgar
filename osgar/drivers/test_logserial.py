@@ -1,11 +1,54 @@
 import unittest
+from datetime import timedelta
+from threading import Event
 from unittest.mock import patch, MagicMock
 
 from osgar.drivers.logserial import LogSerial
 from osgar.bus import Bus
+from osgar.lib.serialize import serialize
 
 
 class LogSerialTest(unittest.TestCase):
+
+    @patch('osgar.drivers.logserial.serial.Serial')
+    def test_fresh_reads_after_initial_command(self, serial_port):
+        logger = MagicMock()
+        logger.register.side_effect = [1, 2]
+        clock = timedelta()
+        logger.write.side_effect = lambda stream_id, data: clock
+        bus = Bus(logger)
+        device = LogSerial({'port': 'COM13:', 'speed': 4800}, bus.handle('serial'))
+        sender = bus.handle('lidar')
+        sender.register('raw')
+        bus.connect('lidar.raw', 'serial.raw')
+        sender.publish('raw', b'start scan')
+
+        command_written = Event()
+        serial_port.return_value.write.side_effect = lambda data: command_written.set()
+
+        def reads():
+            nonlocal clock
+            for second in range(1, 5):
+                clock = timedelta(seconds=second)
+                yield bytes([second])
+            device.request_stop()
+            yield b''
+
+        serial_port.return_value.read.side_effect = reads()
+        device.output_thread.start()
+        try:
+            self.assertTrue(command_written.wait(1))
+            device.run_input()
+        finally:
+            device.request_stop()
+            device.output_thread.join(1)
+
+        self.assertFalse(device.output_thread.is_alive())
+        serial_port.return_value.write.assert_called_once_with(b'start scan')
+        self.assertEqual([call.args for call in logger.write.call_args_list],
+                         [(2, serialize(b'start scan'))] +
+                         [(1, serialize(bytes([second]))) for second in range(1, 5)])
+        self.assertEqual(list(bus.delays()), [])
 
     def test_twoway_communication(self):
         with patch('osgar.drivers.logserial.serial.Serial') as mock:

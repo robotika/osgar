@@ -15,7 +15,7 @@
       },
       "kloubak": {
           "driver": "osgar.platforms.kloubak:RobotKloubak",
-          "in": ["slot_can", "slot_desired_speed"],
+          "in": ["can", "desired_speed"],
           "out": ["can", "encoders", "emergency_stop", "pose2d"],
           "init": {
             "wheel_distance": 0.492,
@@ -29,24 +29,24 @@
       },          
       "can": {
           "driver": "can",
-          "in": ["slot_raw", "slot_can"],
+          "in": ["raw", "can"],
           "out": ["can", "raw"],
           "init": {"speed": "500k", "canopen":false}
       },
       "serial": {
           "driver": "serial",
-          "in": ["slot_raw"],
+          "in": ["raw"],
           "out": ["raw"],
           "init": {"port": "/dev/ttyS0", "speed": 115200,
                    "rtscts":true, "reset":true,
                    "timeout": 0.001}
       }
     },
-    "links": [["serial.raw", "can.slot_raw"],
-              ["can.raw", "serial.slot_raw"],
-              ["kloubak.can", "can.slot_can"],
-              ["can.can", "kloubak.slot_can"],
-              ["app.desired_speed", "kloubak.slot_desired_speed"],
+    "links": [["serial.raw", "can.raw"],
+              ["can.raw", "serial.raw"],
+              ["kloubak.can", "can.can"],
+              ["can.can", "kloubak.can"],
+              ["app.desired_speed", "kloubak.desired_speed"],
               ["kloubak.pose2d", "app.pose2d"],
               ["kloubak.emergency_stop", "app.emergency_stop"]
       ]

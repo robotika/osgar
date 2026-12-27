@@ -2,6 +2,7 @@ import unittest
 import threading
 import time
 
+from ast import literal_eval
 from unittest.mock import MagicMock
 from datetime import timedelta
 
@@ -13,6 +14,46 @@ from osgar.lib.serialize import serialize
 
 
 class BusHandlerTest(unittest.TestCase):
+
+    def test_close_rejects_late_publications(self):
+        logger = MagicMock()
+        bus = Bus(logger)
+        handle = bus.handle('late')
+        handle.register('raw')
+        bus.close()
+        with self.assertRaises(BusShutdownException):
+            handle.publish('raw', b'late data')
+        handle.report_error(message='late error')
+        logger.write.assert_not_called()
+
+    def test_shutdown_drains_queued_messages(self):
+        bus = Bus(MagicMock())
+        sender = bus.handle('sender')
+        receiver = bus.handle('receiver')
+        sender.register('raw')
+        bus.connect('sender.raw', 'receiver.raw')
+        sender.publish('raw', b'STOP')
+        receiver.shutdown()
+        self.assertEqual(receiver.listen()[2], b'STOP')
+        with self.assertRaises(BusShutdownException):
+            receiver.listen()
+
+    def test_global_stop_request_keeps_handles_alive(self):
+        bus = Bus(MagicMock())
+        sender = bus.handle('sender')
+        receiver = bus.handle('receiver')
+        sender.shutdown()
+        self.assertFalse(bus.stop_requested.is_set())
+        receiver.request_stop()
+        receiver.request_stop()  # repeated requests are harmless
+        self.assertTrue(bus.stop_requested.is_set())
+        self.assertTrue(receiver.is_alive())
+
+    def test_replay_stop_request(self):
+        for handler in (LogBusHandler(iter([]), {}, {}), LogBusHandlerInputsOnly(iter([]), {})):
+            handler.request_stop()
+            with self.assertRaises(SystemExit):
+                handler.shutdown()
 
     def test_publish(self):
         logger = MagicMock()
@@ -44,6 +85,38 @@ class BusHandlerTest(unittest.TestCase):
         handler = bus.handle('test')
         handler.queue.put((1, 2, b"bin data"))
         self.assertEqual(handler.listen(), (1, 2, b"bin data"))
+
+    def test_processing_delay_reports_are_bounded(self):
+        logger = MagicMock()
+        logger.register.side_effect = [1, 2]
+        clock = timedelta()
+        logger.write.side_effect = lambda stream_id, data: clock
+        bus = Bus(logger)
+        sender = bus.handle('sensor')
+        sender.register('raw')
+        processor = bus.handle('processor')
+        processor.register('result')
+        bus.connect('sensor.raw', 'processor.raw')
+
+        for ms in (0, 10, 20, 30, 40):
+            clock = timedelta(milliseconds=ms)
+            sender.publish('raw', ms)
+        for ms in (100, 200, 300, 1200, 1250):
+            clock = timedelta(milliseconds=ms)
+            _, _, data = processor.listen()
+            processor.publish('result', data)
+
+        warnings = [literal_eval(call.args[1].decode('ascii'))
+                    for call in logger.write.call_args_list if call.args[0] == 0]
+        self.assertEqual(warnings, [
+            dict(name='processor', channel='result', delay=.19, count=1,
+                 caller='test_processing_delay_reports_are_bounded'),
+            dict(name='processor', channel='result', delay=1.17, count=2,
+                 caller='test_processing_delay_reports_are_bounded'),
+        ])
+        self.assertEqual(list(bus.delays()), [
+            ('processor', timedelta(seconds=1.21), timedelta(seconds=1.25)),
+        ])
 
     def test_two_modules(self):
         logger = MagicMock()
@@ -97,6 +170,14 @@ class BusHandlerTest(unittest.TestCase):
         with self.assertRaises(AssertionError) as e:
             bus.publish('can', b'parsed data')
         self.assertEqual(e.exception.args[0], (b'parsed data', [8, 9], timedelta(0, 0, 30)))
+
+    def test_replay_independent_publication_preserves_input_order(self):
+        command = (timedelta(milliseconds=1950), 1, serialize(b'start scan'))
+        reading = (timedelta(seconds=2), 2, serialize(b'fresh bytes'))
+        bus = LogBusHandler(iter([command, reading]), {1: 'command'}, {2: 'raw'})
+
+        self.assertEqual(bus.publish('raw', b'fresh bytes', input_derived=False), reading[0])
+        self.assertEqual(bus.listen(), (command[0], 'command', b'start scan'))
 
     def test_wrong_publish_channel(self):
         log_data = [
