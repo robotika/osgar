@@ -66,8 +66,8 @@ class Matty(Node):
                      'rpy',  # Roll, Pitch, Yaw - debug output 1:1 to ESP32 (0=north, clockwise)
                      'rotation',  # OSGAR Yaw, Pitch, Roll (0=east, anticlockwise)
                      'orientation',  # Quaternion
-                     'odometry',  # [status bits, speed mm/s, joint angle cdeg, [four encoders mm]]
-                     )
+                     'status', 'speed', 'wheel_distances',
+                     bundles={'odometry': ['status', 'speed', 'joint_angle', 'wheel_distances']})
         self.max_speed = config.get('max_speed', 0.5)
         self.max_steering_deg = config.get('max_steering_deg', 45.0)
         self.pose = 0, 0, 0
@@ -123,10 +123,12 @@ class Matty(Node):
             if self.verbose:
                 self.debug_array_bumpers.append(self.time.total_seconds())
 
-        self.publish('odometry', [status, speed_mms, angle_cdeg, list(enc)])
-
-        # publish joint angle for visualization and full 8D Matty pose computation
-        self.publish('joint_angle', [angle_cdeg])  # array to be compatible with K2 and K3
+        self.publish_bundle('odometry', {
+            'status': status,
+            'speed': speed_mms,
+            'joint_angle': [angle_cdeg],
+            'wheel_distances': list(enc),  # cumulative uint16 distances in mm
+        })
         if self.verbose:
             print(self.time, counter, cmd, status, mode, voltage_mV, current_mA, speed_mms, angle_cdeg, enc)
             self.debug_arr.append([self.time.total_seconds(), enc, (roll, pitch, yaw), (speed_mms, angle_cdeg)])

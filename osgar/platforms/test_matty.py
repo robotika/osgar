@@ -5,6 +5,7 @@ import math
 import struct
 from datetime import timedelta
 
+from osgar.bus import Bus
 from osgar.platforms.matty import Matty, add_esc_chars, SYNC, ESC, remove_esc_chars, FRONT_REAR_AXIS_DISTANCE, RobotStatus
 
 
@@ -58,13 +59,21 @@ class MattyTest(unittest.TestCase):
         self.assertEqual(remove_esc_chars(bytes([1, 2, ESC, 0xFF & (~ESC), 4])), bytes([1, 2, ESC, 4]))
 
     def test_parse_odometry(self):
-        bus = MagicMock()
-        robot = Matty(bus=bus, config={})
+        bus = Bus(MagicMock())
+        robot = Matty(bus=bus.handle('matty'), config={})
+        receiver = bus.handle('receiver')
+        bus.connect('matty.joint_angle', 'receiver.joint_angle')
+        bus.connect('matty.odometry', 'receiver.odometry')
         robot.time = datetime.timedelta(0.1)
         speed, steering = robot.parse_odometry(bytes.fromhex('104901025c1c7b000000000065001700dd05ea00'))
         self.assertAlmostEqual(speed, 0.0)
         self.assertAlmostEqual(steering, math.radians(0))
-        bus.publish.assert_any_call('odometry', [1, 0, 0, [101, 23, 1501, 234]])
+        timestamp, channel, value = receiver.queue.get_nowait()
+        self.assertEqual((channel, value), ('joint_angle', [0]))
+        self.assertEqual(receiver.queue.get_nowait(), (timestamp, 'odometry', {
+            'status': 1, 'speed': 0, 'joint_angle': [0], 'wheel_distances': [101, 23, 1501, 234],
+        }))
+        self.assertTrue(receiver.queue.empty())
 
     def test_odometry_encoder_unsigned_values_and_wrap(self):
         for attitude in [b'', struct.pack('<hhh', 0, 0, 0)]:
@@ -72,12 +81,11 @@ class MattyTest(unittest.TestCase):
                 bus = MagicMock()
                 robot = Matty(bus=bus, config={})
                 robot.time = timedelta(0)
-                self.assertIn('odometry', bus.register.call_args.args)
                 self.assertNotIn('encoders', bus.register.call_args.args)
                 for values in [(0, 32767, 32768, 65535), (65535, 32768, 32767, 0)]:
                     data = struct.pack('<BBBBHHhh4H', 1, ord('I'), 0, 0, 12000, 0, 100, 0, *values)
                     robot.parse_odometry(data + attitude)
-                    bus.publish.assert_any_call('odometry', [0, 100, 0, list(values)])
+                    self.assertEqual(bus.publish_bundle.call_args.args[1]['wheel_distances'], list(values))
 
     def test_odometry_packet_bundle_includes_error_status(self):
         for attitude in [b'', struct.pack('<hhh', -100, 200, 300)]:
@@ -87,14 +95,14 @@ class MattyTest(unittest.TestCase):
                     bus = MagicMock()
                     robot = Matty(bus=bus, config={})
                     robot.time = timedelta(0)
-                    self.assertIn('odometry', bus.register.call_args.args)
                     for values in [(65535, 0, 32768, 12), (0, 65535, 32767, 13)]:
                         data = struct.pack('<BBBBHHhh4H', 1, ord('I'), status, 2,
                                            12000, 0, -123, -2345, *values)
                         robot.parse_odometry(data + attitude)
-                        self.assertEqual(bus.publish.call_args_list[-2:], [
-                            call('odometry', [status, -123, -2345, list(values)]),
-                            call('joint_angle', [-2345])])
+                        bus.publish_bundle.assert_called_with('odometry', {
+                            'status': status, 'speed': -123, 'joint_angle': [-2345],
+                            'wheel_distances': list(values),
+                        }, input_derived=True)
 
     def test_pose2d(self):
         bus = MagicMock()
@@ -131,29 +139,25 @@ class MattyTest(unittest.TestCase):
         data = b'\x8bI\xb1\x02\x94\x03\xff\xff\x00\x00\x00\x00\x81\x1a\x81\x1a\x81\x1a\x81\x1a'
         bus.reset_mock()
         robot.parse_odometry(data)
-        bus.publish.assert_called()
-        self.assertEqual(len(bus.publish.mock_calls), 6)  # includes odometry and joint angle
-        bus.publish.assert_called_with('joint_angle', [0])
-        self.assertEqual(bus.publish.mock_calls[-3], call('esp_data', b'U\x06\x01G\x00\x00\x00\x00\xb2'))
+        self.assertEqual(bus.publish.call_count, 4)
+        bus.publish.assert_called_with('esp_data', b'U\x06\x01G\x00\x00\x00\x00\xb2')
         bus.reset_mock()
         robot.parse_odometry(data)
-        # Same data still publishes odometry and joint angle.
-        bus.publish.assert_called()
-        bus.publish.assert_called_with('joint_angle', [0])
+        # Repeated packets still publish odometry without repeating state transitions.
+        bus.publish.assert_not_called()
+        bus.publish_bundle.assert_called_once()
 
         data = b'|I\xb0\x02\\0\xff\xff\x00\x00Y\xff\x00\x00\x00\x00\x00\x00\x00\x00'
         bus.reset_mock()
         robot.parse_odometry(data)
-        bus.publish.assert_called()
-        self.assertEqual(len(bus.publish.mock_calls), 3)  # stop status, odometry, joint angle
-        self.assertEqual(bus.publish.mock_calls[0], call('emergency_stop', False))
+        bus.publish.assert_called_once_with('emergency_stop', False)
+        bus.publish_bundle.assert_called_once()
 
         data = b'\x00I1\x02\x0c\x00\xff\xff\x00\x00\xab\x04\x00\x00\x00\x00\x00\x00\x00\x00'
         bus.reset_mock()
         robot.parse_odometry(data)
-        bus.publish.assert_called()
-        self.assertEqual(len(bus.publish.mock_calls), 3)  # stop status, odometry, joint angle
-        self.assertEqual(bus.publish.mock_calls[0], call('emergency_stop', True))
+        bus.publish.assert_called_once_with('emergency_stop', True)
+        bus.publish_bundle.assert_called_once()
 
     def test_ver8_with_imu(self):
         bus = MagicMock()
