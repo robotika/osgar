@@ -15,6 +15,7 @@ nav:
   - Tutorial: tutorial.md
   - Developer deep dive: deep_dive.md
   - Logging: logging.md
+  - Message bundles: message_bundle.md
   - Drivers: drivers.md
   - Graceful shutdown: shutdown.md
   - Message types: msgtypes.md

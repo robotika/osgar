@@ -38,7 +38,7 @@ This architecture ensures that the state of the entire system is captured in the
 The entry point for recording data in OSGAR is `osgar.record`. When you run `python -m osgar.record config.json`, the following sequence occurs:
 
 1.  **Configuration Loading**: The system loads the JSON configuration file using `osgar.lib.config.config_load`. This merges any included configurations and handles parameter overrides.
-2.  **LogWriter Initialization**: A `LogWriter` is created to handle the output log file. The entire configuration is serialized and written as the first record (stream 0) in the log.
+2.  **LogWriter Initialization**: A `LogWriter` is created to handle the output log file. Stream 0 records the command line followed by the configuration.
 3.  **Recorder Creation**: The `Recorder` class is instantiated with the configuration and the logger.
 4.  **Bus and Handlers**: The `Recorder` creates a central `Bus` object. For each module defined in the configuration, a `_BusHandler` is created. This handler is the module's interface to the rest of the system.
 5.  **Module Instantiation**: For each module, the driver class is located (using `get_class_by_name`) and instantiated. The module is passed its specific `init` configuration and its dedicated `bus` handle.
@@ -58,8 +58,9 @@ The configuration file defines the structure of the OSGAR application. Each modu
 While `in` and plain names in `out` are used primarily for documentation and visualization mapping, the `"out"` configuration list also supports functional suffix modifiers to dynamically override how channels log or handle data. These modifiers apply to both standard single-process runs (via `_BusHandler`) and multi-process runs (via `_Router` under ZMQ).
 
 Supported channel modifiers:
--   `:gz` (Gzip Compression): Compresses the output data stream to save log space (e.g., `"depth:gz"`).
--   `:null` (Silence Output): Silences the output channel entirely. Data published on this stream is discarded and never written to the log (e.g., `"status:null"`).
+
+-   `:gz` (zlib compression): Compresses the output data stream to save log space (e.g., `"depth:gz"`).
+-   `:null` (Suppress logged payload): Live receivers get the original data. The log stores `None` with the publication timestamp (e.g., `"status:null"`).
 -   `:` (Cancel Modifiers): An empty colon suffix cancels any hardcoded default modifier implemented inside the driver's Python code, reverting the channel to standard, uncompressed output (e.g., `"depth:"` overrides and disables a default `"depth:gz"` modifier).
 
 If an output channel is specified in the `"out"` configuration list without a colon suffix (e.g., `"depth"`), any hardcoded driver default modifier is preserved.
@@ -211,6 +212,8 @@ Links in the configuration define how data flows between modules:
 ```
 
 Each link is a pair of `[sender.output_channel, receiver.input_channel]`. When a module calls `self.publish('channel', data)`, the `_BusHandler` identifies all connected receivers and puts the data into their respective input queues using the mapped input channel name.
+
+Use [message bundles](message_bundle.md) to deliver several outputs together or select and rename fields for a receiver.
 
 ### Disambiguation and Handlers
 A key feature of OSGAR is that **output names and input names do not have to match**. This is essential for disambiguation when a module receives the same type of data from multiple sources.

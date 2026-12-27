@@ -9,9 +9,6 @@ setuptools.setup(
     install_requires=[
           'msgpack>=1.0.0',
       ],
-    extras_require={
-        'tools': ['opencv-python>=3', 'Pygame'],
-    },
     author="Robotika.cz",
     author_email="osgar@robotika.cz",
     description="Open Source Garden/Generic Autonomous Robot / Python library",
