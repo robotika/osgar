@@ -47,6 +47,9 @@
                                 <a href="../logging/" class="nav-link">Logging</a>
                             </li>
                             <li class="nav-item">
+                                <a href="../message_bundle/" class="nav-link">Message bundles</a>
+                            </li>
+                            <li class="nav-item">
                                 <a href="../drivers/" class="nav-link">Drivers</a>
                             </li>
                             <li class="nav-item">
@@ -195,7 +198,7 @@
 <p>The entry point for recording data in OSGAR is <code>osgar.record</code>. When you run <code>python -m osgar.record config.json</code>, the following sequence occurs:</p>
 <ol>
 <li><strong>Configuration Loading</strong>: The system loads the JSON configuration file using <code>osgar.lib.config.config_load</code>. This merges any included configurations and handles parameter overrides.</li>
-<li><strong>LogWriter Initialization</strong>: A <code>LogWriter</code> is created to handle the output log file. The entire configuration is serialized and written as the first record (stream 0) in the log.</li>
+<li><strong>LogWriter Initialization</strong>: A <code>LogWriter</code> is created to handle the output log file. Stream 0 records the command line followed by the configuration.</li>
 <li><strong>Recorder Creation</strong>: The <code>Recorder</code> class is instantiated with the configuration and the logger.</li>
 <li><strong>Bus and Handlers</strong>: The <code>Recorder</code> creates a central <code>Bus</code> object. For each module defined in the configuration, a <code>_BusHandler</code> is created. This handler is the module's interface to the rest of the system.</li>
 <li><strong>Module Instantiation</strong>: For each module, the driver class is located (using <code>get_class_by_name</code>) and instantiated. The module is passed its specific <code>init</code> configuration and its dedicated <code>bus</code> handle.</li>
@@ -212,10 +215,12 @@
 </ul>
 <h3 id="config-driven-channel-overrides">Config-Driven Channel Overrides</h3>
 <p>While <code>in</code> and plain names in <code>out</code> are used primarily for documentation and visualization mapping, the <code>"out"</code> configuration list also supports functional suffix modifiers to dynamically override how channels log or handle data. These modifiers apply to both standard single-process runs (via <code>_BusHandler</code>) and multi-process runs (via <code>_Router</code> under ZMQ).</p>
-<p>Supported channel modifiers:
--   <code>:gz</code> (Gzip Compression): Compresses the output data stream to save log space (e.g., <code>"depth:gz"</code>).
--   <code>:null</code> (Silence Output): Silences the output channel entirely. Data published on this stream is discarded and never written to the log (e.g., <code>"status:null"</code>).
--   <code>:</code> (Cancel Modifiers): An empty colon suffix cancels any hardcoded default modifier implemented inside the driver's Python code, reverting the channel to standard, uncompressed output (e.g., <code>"depth:"</code> overrides and disables a default <code>"depth:gz"</code> modifier).</p>
+<p>Supported channel modifiers:</p>
+<ul>
+<li><code>:gz</code> (zlib compression): Compresses the output data stream to save log space (e.g., <code>"depth:gz"</code>).</li>
+<li><code>:null</code> (Suppress logged payload): Live receivers get the original data. The log stores <code>None</code> with the publication timestamp (e.g., <code>"status:null"</code>).</li>
+<li><code>:</code> (Cancel Modifiers): An empty colon suffix cancels any hardcoded default modifier implemented inside the driver's Python code, reverting the channel to standard, uncompressed output (e.g., <code>"depth:"</code> overrides and disables a default <code>"depth:gz"</code> modifier).</li>
+</ul>
 <p>If an output channel is specified in the <code>"out"</code> configuration list without a colon suffix (e.g., <code>"depth"</code>), any hardcoded driver default modifier is preserved.</p>
 <p><strong>Note on <code>in</code> and <code>links</code></strong>: The actual communication paths and connections between modules are defined in the <code>links</code> section.</p>
 <p>Example:</p>
@@ -332,6 +337,7 @@ class PLCWriter(AsyncNode):
 ]
 </code></pre>
 <p>Each link is a pair of <code>[sender.output_channel, receiver.input_channel]</code>. When a module calls <code>self.publish('channel', data)</code>, the <code>_BusHandler</code> identifies all connected receivers and puts the data into their respective input queues using the mapped input channel name.</p>
+<p>Use <a href="../message_bundle/">message bundles</a> to deliver several outputs together or select and rename fields for a receiver.</p>
 <h3 id="disambiguation-and-handlers">Disambiguation and Handlers</h3>
 <p>A key feature of OSGAR is that <strong>output names and input names do not have to match</strong>. This is essential for disambiguation when a module receives the same type of data from multiple sources.</p>
 <p>For example, an application might receive <code>pose2d</code> from both wheel encoders and a SLAM algorithm. By mapping these to unique input names (<code>encoder_pose</code> and <code>lidar_pose</code>), the receiving <code>Node</code> can trigger different handlers:</p>

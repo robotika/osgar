@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        <link rel="canonical" href="https://robotika.github.io/osgar/message_bundle/">
+        <link rel="shortcut icon" href="../img/favicon.ico">
+        <title>Message bundles - OSGAR Documentation</title>
+        <link href="../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../css/brands.min.css" rel="stylesheet">
+        <link href="../css/solid.min.css" rel="stylesheet">
+        <link href="../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="..">OSGAR Documentation</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href=".." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../tutorial/" class="nav-link">Tutorial</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../deep_dive/" class="nav-link">Developer deep dive</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../logging/" class="nav-link">Logging</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="./" class="nav-link active" aria-current="page">Message bundles</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../drivers/" class="nav-link">Drivers</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../shutdown/" class="nav-link">Graceful shutdown</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../msgtypes/" class="nav-link">Message types</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../can/" class="nav-link">CAN bus bridge</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../rosproxy/" class="nav-link">ROS proxy</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../eduro/" class="nav-link">Robot Eduro</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../glossary/" class="nav-link">Glossary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../logging/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../drivers/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="https://github.com/robotika/osgar/edit/master/doc/message_bundle.md" class="nav-link"><i class="fa-brands fa-github"></i> Edit on GitHub</a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#message-bundles" class="nav-link">Message bundles</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#try-it-without-hardware" class="nav-link">Try it without hardware</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#publish-a-bundle" class="nav-link">Publish a bundle</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#connect-consumers" class="nav-link">Connect consumers</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#oak-v3-and-apriltag-timestamps" class="nav-link">OAK v3 and AprilTag timestamps</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#inspect-replay-and-filter-logs" class="nav-link">Inspect, replay and filter logs</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#frozen-bundle-log-format-v0" class="nav-link">Frozen bundle log format (v0)</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="message-bundles">Message bundles</h1>
+<p>A bundle lets a producer publish several related outputs together. A subscriber
+can receive the whole publication as one dictionary, select and rename fields,
+or keep listening to an individual stream. The log stores each payload once.</p>
+<p>Use a bundle when the producer knows which values belong together. For example,
+a camera driver can pair a frame with its sequence number and capture time.
+The bus preserves that association. It cannot synchronize independent sensors
+or infer which frames belong together from similar timestamps.</p>
+<h2 id="try-it-without-hardware">Try it without hardware</h2>
+<p>Run these commands from the repository root. The example in
+<code>examples/apriltag_bundle/</code> generates a JPEG of AprilTag 7, detects it, and
+prints the result.</p>
+<pre><code class="language-sh">uv run --extra apriltag python -m osgar.record examples/apriltag_bundle/demo.json --log /tmp/apriltag-bundle.log --duration 5
+uv run --extra apriltag python -m osgar.replay /tmp/apriltag-bundle.log --module tag
+uv run --extra apriltag python -m osgar.replay /tmp/apriltag-bundle.log --module printer
+</code></pre>
+<p>The live printer and the replayed printer should both report <code>AprilTag IDs [7]</code>
+with the same image and result times. Replaying <code>tag</code> runs the detector again
+and checks its outputs. Replaying <code>printer</code> reconstructs the recorded result
+without running the detector.</p>
+<p>The demo uses this link in <code>robot.links</code>.</p>
+<pre><code class="language-json">[&quot;tag.result[apriltags,image_time_us]&quot;, &quot;printer.result[detections,image_time_us]&quot;]
+</code></pre>
+<p>The printer's <code>on_result(self, data)</code> receives <code>data['detections']</code> and
+<code>data['image_time_us']</code>. The renaming affects only this link.</p>
+<h2 id="publish-a-bundle">Publish a bundle</h2>
+<p>Here is an example of a driver that receives synchronized color and depth
+frames from its hardware.</p>
+<pre><code class="language-python">from osgar.node import Node
+
+
+class Camera(Node):
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        bus.register('color', 'depth:gz', bundles={'rgbd': ['color', 'depth']})
+
+    def publish_frame(self, color, depth):
+        return self.publish_bundle('rgbd', {'color': color, 'depth': depth},
+                                   input_derived=False)
+</code></pre>
+<p>Register the outputs and bundles during initialization. Each bundle needs a
+unique name and a nonempty, ordered list of distinct registered outputs.
+Use the base name (<code>depth</code>) in the list even when the stream has a logging
+modifier (<code>depth:gz</code>). A stream may appear in several bundles.</p>
+<p>Pass a mapping with exactly the registered keys to <code>publish_bundle()</code>.
+Registration order determines the order in the log. The call returns the
+publication time as a <code>datetime.timedelta</code> relative to the recording start.
+A driver that uses the bus directly can call <code>bus.publish_bundle()</code>.</p>
+<p>Use <code>input_derived=False</code> for independent acquisitions. The default <code>True</code>
+lets the bus measure processing delay from the most recent input, as for
+the AprilTag detector.</p>
+<p>For compatibility with the ZMQ router, make <strong>one</strong> <code>bus.register()</code> call
+per module, including an empty call in an input-only module. The router
+waits for all modules to register before it starts delivery.</p>
+<h3 id="publish-a-member-independently">Publish a member independently</h3>
+<p>A camera might produce color at 30 Hz and synchronized RGB-D pairs at 10 Hz.
+Publish each pair once with <code>publish_bundle()</code> and the other 20 color frames
+per second with <code>self.publish('color', color)</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Publication</th>
+<th><code>camera.color</code></th>
+<th><code>camera.depth</code></th>
+<th><code>camera.rgbd</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>publish_bundle('rgbd', ...)</code></td>
+<td>Color image</td>
+<td>Depth image</td>
+<td>One dictionary</td>
+</tr>
+<tr>
+<td><code>publish('color', ...)</code></td>
+<td>Color image</td>
+<td>No event</td>
+<td>No event</td>
+</tr>
+<tr>
+<td><code>publish('depth', ...)</code></td>
+<td>No event</td>
+<td>Depth image</td>
+<td>No event</td>
+</tr>
+</tbody>
+</table>
+<p>Publishing the color image again after publishing its pair would deliver it
+twice to individual color subscribers.</p>
+<h2 id="connect-consumers">Connect consumers</h2>
+<p>These links illustrate three ways to consume the same publication.</p>
+<pre><code class="language-json">[
+  [&quot;camera.color&quot;, &quot;viewer.image&quot;],
+  [&quot;camera.rgbd&quot;, &quot;detector.rgbd&quot;],
+  [&quot;camera.rgbd[depth,color]&quot;, &quot;mapper.frame[range_image,image]&quot;]
+]
+</code></pre>
+<p>The viewer receives an image. The detector receives a dictionary with
+<code>color</code> and <code>depth</code>. The mapper can implement this handler.</p>
+<pre><code class="language-python">def on_frame(self, data):
+    self.update_map(data['image'], data['range_image'], self.time)
+</code></pre>
+<ul>
+<li>A bare bundle source selects all members in registration order.</li>
+<li>A source selector chooses members in the listed order. A bare destination
+  keeps those names. Even a one-field bundle selection delivers a dictionary.</li>
+<li>Destination names correspond by position. They must be unique and match
+  the number of selected fields. Whitespace around field names is ignored.</li>
+<li>Empty selections, unknown members and selectors on ordinary streams are invalid.</li>
+</ul>
+<p>Each link delivers a separate queue item. Individual streams are delivered
+in member order, followed by bundle links in connection order. A node linked
+to both a member and the bundle receives both events with the same timestamp.
+Treat received payloads as read-only because the threaded bus shares objects.</p>
+<h3 id="three-stereo-baselines-from-one-capture">Three stereo baselines from one capture</h3>
+<p>Suppose a three-camera rig provides synchronized images named <code>cameraA</code>,
+<code>cameraB</code> and <code>cameraC</code>, ordered left to right. A and B are 5 cm apart,
+B and C are 10 cm apart, and A and C are 15 cm apart. A driver could register
+a bundle called <code>camtripple</code> and feed three instances of the same stereo
+processor.</p>
+<pre><code class="language-json">[
+  [&quot;oak.camtripple[cameraA,cameraB]&quot;, &quot;stereo_5cm.pair[left_image,right_image]&quot;],
+  [&quot;oak.camtripple[cameraB,cameraC]&quot;, &quot;stereo_10cm.pair[left_image,right_image]&quot;],
+  [&quot;oak.camtripple[cameraA,cameraC]&quot;, &quot;stereo_15cm.pair[left_image,right_image]&quot;]
+]
+</code></pre>
+<p>Each processor uses its own calibration and the same <code>on_pair</code> handler.
+The log contains just three images per capture. This example illustrates
+link selection. The OAK v3 driver's actual outputs are listed below.</p>
+<h3 id="fixed-and-steered-cameras">Fixed and steered cameras</h3>
+<p>A camera can publish <code>image</code> and <code>camera_to_robot</code> together so the same
+consumer works with a fixed mount and a steered mount. For the fixed mount,
+include the calibrated pose with each image. For a moving mount, use the pose
+at exposure time. If a separate driver reports servo feedback, a processing
+node can interpolate timestamped feedback to the capture time before
+publishing the pair. A world-frame consumer also needs the robot's pose
+at the corresponding time.</p>
+<h2 id="oak-v3-and-apriltag-timestamps">OAK v3 and AprilTag timestamps</h2>
+<p>The OAK v3 driver publishes a separate bundle for each enabled image stream.
+Color and depth can have different acquisition times.</p>
+<table>
+<thead>
+<tr>
+<th>Bundle</th>
+<th>Image</th>
+<th>Sequence number</th>
+<th>Capture time in µs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>color_frame</code></td>
+<td><code>color</code></td>
+<td><code>color_sequence</code></td>
+<td><code>color_capture_time_us</code></td>
+</tr>
+<tr>
+<td><code>depth_frame</code></td>
+<td><code>depth</code></td>
+<td><code>depth_sequence</code></td>
+<td><code>depth_capture_time_us</code></td>
+</tr>
+<tr>
+<td><code>left_im_frame</code></td>
+<td><code>left_im</code></td>
+<td><code>left_im_sequence</code></td>
+<td><code>left_im_capture_time_us</code></td>
+</tr>
+<tr>
+<td><code>right_im_frame</code></td>
+<td><code>right_im</code></td>
+<td><code>right_im_sequence</code></td>
+<td><code>right_im_capture_time_us</code></td>
+</tr>
+</tbody>
+</table>
+<p>The example in <code>examples/oak_capture_timestamp/</code> sets
+<code>"capture_timestamps": true</code> on AprilTag and connects the color frame as follows.</p>
+<pre><code class="language-json">[&quot;oak.color_frame[color,color_sequence,color_capture_time_us]&quot;, &quot;tag.timed_video[video,sequence,capture_time_us]&quot;]
+</code></pre>
+<p>Each <code>timed_video</code> input supplies a complete HEVC access unit. The decoder
+can buffer or reorder frames. AprilTag matches each decoded frame to its
+original packet before publishing <code>tag.result</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capture_time_us</code></td>
+<td>Camera acquisition time converted from the host monotonic clock to microseconds since recording started</td>
+</tr>
+<tr>
+<td><code>capture_sequence</code></td>
+<td>Sequence number of the decoded camera frame</td>
+</tr>
+<tr>
+<td><code>image_time_us</code></td>
+<td>Bus publication time of the encoded input packet, in microseconds since recording started</td>
+</tr>
+<tr>
+<td>Result event timestamp</td>
+<td>Bus publication time of the detections, available as <code>self.time</code> in the receiver</td>
+</tr>
+</tbody>
+</table>
+<p>With the default <code>"capture_timestamps": false</code>, the result contains only
+<code>apriltags</code> and <code>image_time_us</code>. For <code>jpeg</code>, the image time is the JPEG input
+timestamp. For ordinary <code>video</code>, it is the input time when the parser produced
+the packet, with the current input time as fallback if the decoder loses
+the timestamp. The separate <code>targets</code> output remains available.</p>
+<h2 id="inspect-replay-and-filter-logs">Inspect, replay and filter logs</h2>
+<pre><code class="language-sh">uv run python -m osgar.logger /tmp/apriltag-bundle.log --stream tag.result tag.image_time_us
+uv run python -m osgar.tools.strip /tmp/apriltag-bundle.log --keep tag.result --out /tmp/results.log
+uv run --extra apriltag python -m osgar.replay /tmp/results.log --module printer
+</code></pre>
+<p>The logger shows <code>None</code> on <code>tag.result</code>. This is the publication marker.
+Read the member streams for payloads. Replay checks the complete batch before
+delivery and decodes only the values required by the consumer. Strict producer
+replay checks the recorded bundle definition and output values. Use <code>--force</code>
+to skip output verification, optionally with <code>--output</code> to record regenerated
+outputs. Input reconstruction still requires the selected members.</p>
+<ul>
+<li><code>:gz</code> compresses the individual logged member.</li>
+<li><code>:null</code> delivers the original value live and records <code>None</code>. A direct
+  replay subscriber receives <code>None</code>. Replay rejects a bundle selection that
+  requires a suppressed field. Other fields remain usable.</li>
+<li>In v0, <code>--keep tag.result</code> includes the marker and all members. Keeping only
+  individual members preserves their ordinary records. Removing a member
+  drops the affected bundle's markers and manifest. Retained streams keep
+  their original IDs, so the names table can still list removed streams.</li>
+</ul>
+<h2 id="frozen-bundle-log-format-v0">Frozen bundle log format (v0)</h2>
+<p><strong>Compatibility commitment.</strong> The existing on-disk bundle encoding is v0.
+There is no version byte or extra file header. Readers must continue to accept
+these recordings. An incompatible successor needs a distinct discriminator and
+a v0 read path. This commitment covers log framing across threaded recording,
+ZMQ recording and regenerated logs. It leaves the live transport and individual
+driver schemas free to evolve.</p>
+<h3 id="container-and-records">Container and records</h3>
+<p>Bundles use the existing OSGAR <code>Pyr\x00</code> container. The file header, command
+line, configuration and stream-name records retain their existing formats.
+On the usual little-endian hosts, each physical record starts with an 8-byte
+header (<code>&lt;IHH</code> in Python struct notation) followed by the indicated payload.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Encoding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Time</td>
+<td>Four little-endian bytes, elapsed microseconds modulo 2³²</td>
+</tr>
+<tr>
+<td>Stream ID</td>
+<td>Two native-endian bytes, 0 for metadata and 1-based indexes into the names list for data</td>
+</tr>
+<tr>
+<td>Payload length</td>
+<td>Two native-endian bytes, excluding the header</td>
+</tr>
+</tbody>
+</table>
+<p>A length of 65535 means another chunk follows with the same time and stream ID.
+The final chunk is shorter, including a zero-length terminator for exact
+multiples of 65535. Count <strong>logical records</strong> after reassembly.</p>
+<h3 id="manifest-in-stream-0">Manifest in Stream 0</h3>
+<p>Register a dedicated stream for the bundle after registering its members.
+Write one manifest per bundle before the first data record. For example,
+the following two Stream 0 records assign stream ID 3 to <code>camera.rgbd</code>
+and define its member order.</p>
+<pre><code class="language-python">{'names': ['camera.color', 'camera.depth', 'camera.rgbd']}
+{'bundles': {'camera.rgbd': ['camera.color', 'camera.depth']}, 'null': []}
+</code></pre>
+<p>The manifest uses an ASCII Python dictionary literal with the key order
+shown above and no trailing newline. Accumulate manifests across the header.
+The bundle and member names are fully qualified. The <code>null</code> list contains
+local member names in manifest order after applying configuration overrides.
+For example, <code>depth:null</code> gives <code>'null': ['depth']</code>. Suppression is fixed at
+registration. A suppressed member still occupies its position and contains
+MessagePack nil. A genuine <code>None</code> has the same payload and is absent from
+the suppression list.</p>
+<h3 id="publication-on-the-bundle-stream">Publication on the bundle stream</h3>
+<p>Write one ordinary record on the bundle's own stream with a one-byte
+MessagePack nil payload (hex <code>c0</code>). This costs <strong>9 bytes per publication</strong>.
+For stream ID 3 at 1,000,000 microseconds on a little-endian host the full
+marker is <code>40 42 0f 00 03 00 01 00 c0</code>. Identify markers by the stream ID
+declared through the manifest and names table. A nil value on an ordinary
+stream is just data.</p>
+<p>Immediately follow the marker with exactly one logical record per member
+in manifest order. The marker and all members share one publication timestamp.
+No other records may intervene. Member payloads retain the ordinary OSGAR
+serialization and per-stream compression rules. Link selections and aliases
+never change the recorded order. Stream 0 receives no per-publication record.</p>
+<h3 id="publication-boundaries-and-migration">Publication boundaries and migration</h3>
+<p>A producer may publish any member independently. An unmarked data record
+outside a batch is a standalone publication, even at the same timestamp as
+a batch. Never infer a bundle from timestamps. For example, a 30 Hz color
+stream can include 10 RGB-D publications and 20 standalone color publications
+per second. An RGB-D subscriber receives only the 10 marked publications.</p>
+<p>Check member IDs and times before delivering a batch. Never deliver a partial
+batch. Tools that remove streams must also account for their markers and
+manifests. Copying all metadata while deleting member records breaks framing.</p>
+<p>Replay also reads experimental logs with no dedicated bundle ID. They use
+a Stream 0 marker such as <code>{'bundle': 'camera.rgbd', 'null': []}</code> with
+per-publication suppression. No conversion is needed for these recordings.
+Older readers can still extract ordinary member streams from v0 logs.
+Reconstructing whole bundles requires a reader that understands v0.</p>
+<p>Read each recording's manifest to determine its fields. For example, earlier OAK logs contain <code>oak.color_seq</code>
+and <code>oak.color_received_us</code>, while newer ones contain <code>oak.color_sequence</code>
+and <code>oak.color_capture_time_us</code>. Consumers may need different links or a
+payload adapter. A host receipt time cannot substitute for a capture time.
+Older unmarked logs remain readable as individual streams.</p>
+<p>The fixed byte examples in <code>osgar/test_bundle.py</code> guard both reading and
+writing v0. Preserve these examples when adding future formats.</p></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../js/base.js"></script>
+        <script src="../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>
