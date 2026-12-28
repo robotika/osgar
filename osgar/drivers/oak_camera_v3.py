@@ -76,21 +76,11 @@ class OakCamera:
             metadata = [f'{stream}_sequence', f'{stream}_capture_time_us']
             outputs.extend(metadata)
             bundles[f'{stream}_frame'] = [stream, *metadata]
-        self.is_imu_enabled = config.get('is_imu_enabled', False)
-        self.is_visual_odom = config.get('is_visual_odom', False)
         self.imu_raw_data = config.get('imu_raw_data', False)
         # Raw samples and fused orientation can be enabled independently (DepthAI v3).
         self.imu_orientation = config.get('imu_orientation', True)
         if self.imu_raw_data:
             outputs.extend(('acc_raw_list', 'gyro_raw_list'))
-        if self.is_imu_enabled and not self.is_visual_odom:
-            imu_streams = ['acc_raw', 'gyro_raw'] if self.imu_raw_data else []
-            if self.imu_orientation:
-                imu_streams.append('orientation')
-            for stream in imu_streams:
-                times = f'{stream}_capture_time_us'
-                outputs.append(times)
-                bundles[f'{stream}_batch'] = [f'{stream}_list', times]
         self.bus.register(*outputs, bundles=bundles)
 
         self.is_color = config.get('is_color', False)
@@ -151,9 +141,11 @@ class OakCamera:
         self.set_left_right_check_threshold = config.get("set_left_right_check_threshold")
         self.color_depth_alignment = config.get("color_depth_alignment", False)
 
+        self.is_imu_enabled = config.get('is_imu_enabled', False)
         # Preferred number of IMU records in one packet
         self.number_imu_records = config.get('number_imu_records', 20)
         self.disable_magnetometer_fusion = config.get('disable_magnetometer_fusion', False)
+        self.is_visual_odom = config.get('is_visual_odom', False)
         self.is_slam = config.get('is_slam', False)
         if self.is_imu_enabled and not self.is_visual_odom and not (self.imu_raw_data or self.imu_orientation):
             raise ValueError('IMU requires imu_raw_data or imu_orientation output.')
@@ -187,28 +179,26 @@ class OakCamera:
                            else dai.IMUSensor.ROTATION_VECTOR)
         imu.enableIMUSensor(sensors, 100)
 
-    def _publish_imu_batch(self, stream, reports):
-        samples, times = [], []
-        for report in reports:
-            # Keep device seconds in the legacy list. Each sensor has its own acquisition time.
-            device_time = report.getTimestampDevice().total_seconds()
-            if stream == 'orientation':
-                samples.append([device_time, report.rotationVectorAccuracy,
-                                report.i, report.j, report.k, report.real])
-            else:
-                samples.append([device_time, report.x, report.y, report.z])
-            times.append(self.bus.to_recording_time(report.getTimestamp()) // MICROSECOND)
-        self.bus.publish_bundle(f'{stream}_batch', {
-            f'{stream}_list': samples,
-            f'{stream}_capture_time_us': times,
-        }, input_derived=False)
-
     def publish_imu(self, packet):
+        def sample_time(report):
+            return self.bus.to_recording_time(report.getTimestamp()).total_seconds()
+
         if self.imu_raw_data:
-            self._publish_imu_batch('acc_raw', (data.acceleroMeter for data in packet.packets))
-            self._publish_imu_batch('gyro_raw', (data.gyroscope for data in packet.packets))
+            acc_raw_list = [[sample_time(data.acceleroMeter),
+                             data.acceleroMeter.x, data.acceleroMeter.y, data.acceleroMeter.z]
+                            for data in packet.packets]
+            self.bus.publish("acc_raw_list", acc_raw_list)
+            gyro_raw_list = [[sample_time(data.gyroscope),
+                              data.gyroscope.x, data.gyroscope.y, data.gyroscope.z]
+                             for data in packet.packets]
+            self.bus.publish("gyro_raw_list", gyro_raw_list)
         if self.imu_orientation:
-            self._publish_imu_batch('orientation', (data.rotationVector for data in packet.packets))
+            quaternions = [[sample_time(data.rotationVector),
+                            data.rotationVector.rotationVectorAccuracy,
+                            data.rotationVector.i, data.rotationVector.j,
+                            data.rotationVector.k, data.rotationVector.real]
+                           for data in packet.packets]
+            self.bus.publish("orientation_list", quaternions)
 
     def start(self):
         if self.sleep_on_start_sec is not None:

@@ -89,25 +89,18 @@ class OakCameraV3IMUTest(unittest.TestCase):
                         packet.packets.append(data)
                     cam.publish_imu(packet)
 
-                    expected = {}
+                    expected = []
                     if raw:
-                        expected['acc_raw'] = ([1, 2, 3], [-1, 10000])
-                        expected['gyro_raw'] = ([4, 5, 6], [0, 10001])
+                        expected.extend([
+                            call('acc_raw_list', [[-0.000001, 1, 2, 3], [0.010000, 1, 2, 3]]),
+                            call('gyro_raw_list', [[0.0, 4, 5, 6], [0.010001, 4, 5, 6]]),
+                        ])
                     if orientation:
-                        expected['orientation'] = ([0.1, 0, 0, 0, 1], [1, 10002])
-                    bundles = {}
-                    calls = []
-                    for stream, (values, times) in expected.items():
-                        name = stream + '_batch'
-                        samples, stamps = stream + '_list', stream + '_capture_time_us'
-                        bundles[name] = [samples, stamps]
-                        calls.append(call(name, {
-                            samples: [[1.0, *values], [1.010001, *values]],
-                            stamps: times,
-                        }, input_derived=False))
-                    self.assertEqual(bus.register.call_args.kwargs['bundles'], bundles)
-                    self.assertEqual(bus.publish_bundle.call_args_list, calls)
-                    bus.publish.assert_not_called()
+                        expected.append(call('orientation_list', [
+                            [0.000001, 0.1, 0, 0, 0, 1], [0.010002, 0.1, 0, 0, 0, 1],
+                        ]))
+                    self.assertEqual(bus.publish.call_args_list, expected)
+                    bus.publish_bundle.assert_not_called()
 
     def test_defaults(self):
         cam = OakCameraV3({}, MagicMock())

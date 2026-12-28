@@ -29,6 +29,23 @@ The wheel counters wrap modulo 65536. Consumers computing increments should
 check the encoder and power error flags in `status`. The standard `encoders`
 stream described above carries increments.
 
+## OAK v3 IMU samples
+
+Each row starts with the sample's acquisition time in **seconds since the
+start of the recording**. The driver converts each report's host-synchronized
+DepthAI timestamp separately, including reports delivered in the same batch.
+
+| Stream | Row |
+| --- | --- |
+| `orientation_list` | `[time_s, accuracy, x, y, z, w]` |
+| `acc_raw_list` | `[time_s, x, y, z]` |
+| `gyro_raw_list` | `[time_s, x, y, z]` |
+
+Compare `time_s` directly with `self.time.total_seconds()` or with a frame's
+`capture_time_us / 1_000_000`. The batch publication time includes buffering
+delay. Disable device clock offset estimation for new recordings. Older logs
+retain their original device timestamps during replay.
+
 ## `gps_position`
 
 [longitude_ms, latitude_ms] - GPS coordinates in WGS84 system.

@@ -185,41 +185,6 @@ timestamp. For ordinary `video`, it is the input time when the parser produced
 the packet, with the current input time as fallback if the decoder loses
 the timestamp. The separate `targets` output remains available.
 
-### OAK v3 IMU batches
-
-Set `is_imu_enabled` to `true` for IMU output. The driver enables fused
-orientation by default. Set `imu_raw_data` to `true` for accelerometer and
-gyroscope reports and `imu_orientation` to `false` for raw data only.
-In visual odometry mode the IMU feeds the onboard estimator instead.
-
-| Bundle | Existing sample list | Recording-relative times (list of integer µs) |
-| --- | --- | --- |
-| `orientation_batch` | `orientation_list` | `orientation_capture_time_us` |
-| `acc_raw_batch` | `acc_raw_list` | `acc_raw_capture_time_us` |
-| `gyro_raw_batch` | `gyro_raw_list` | `gyro_raw_capture_time_us` |
-
-For each sensor, timestamp `i` belongs to sample `i` in the same bundle.
-The driver converts each report's host-synchronized `getTimestamp()` with
-`bus.to_recording_time()`. Sensors in the same packet can have different
-acquisition times. Use these times to align samples with camera captures
-or platform odometry. The batch publication time includes buffering delay.
-
-```json
-["oak.orientation_batch[orientation_list,orientation_capture_time_us]", "pose.imu[samples,times_us]"]
-```
-
-```python
-def on_imu(self, data):
-    for sample, time_us in zip(data['samples'], data['times_us']):
-        device_seconds, accuracy, x, y, z, w = sample
-        self.add_orientation(time_us, [x, y, z, w])
-```
-
-Existing links to the individual sample lists still receive device seconds
-as the first value of each sample. Older recordings replay through those
-links. They lack the new timestamp lists, so use the original links when
-replaying them.
-
 ## Inspect, replay and filter logs
 
 ```sh
