@@ -119,6 +119,10 @@
               <ul class="nav flex-column">
               </ul>
             </li>
+            <li class="nav-item" data-bs-level="2"><a href="#matty-odometry-bundle" class="nav-link">Matty odometry bundle</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
             <li class="nav-item" data-bs-level="2"><a href="#gps_position" class="nav-link">gps_position</a>
               <ul class="nav flex-column">
               </ul>
@@ -152,6 +156,38 @@ wheeled robot they shell be ordered [left, right]. Positive difference
 corresponds to forward motion. The scaling factor is specific to robot
 and can change over time (preasure in tires, payload). The main purpose
 of this message type is an advanced position estimation.</p>
+<h2 id="matty-odometry-bundle">Matty <code>odometry</code> bundle</h2>
+<p>Each Matty ESP32 odometry packet produces one <a href="../message_bundle/">message bundle</a>.
+Each member is also available as an individual stream.</p>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Payload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>status</code></td>
+<td>ESP32 status bitmask (see <code>RobotStatus</code> in <code>osgar/platforms/matty.py</code>)</td>
+</tr>
+<tr>
+<td><code>speed</code></td>
+<td>Signed speed in mm/s</td>
+</tr>
+<tr>
+<td><code>joint_angle</code></td>
+<td>One-element list containing the signed joint angle in hundredths of a degree</td>
+</tr>
+<tr>
+<td><code>wheel_distances</code></td>
+<td>Four cumulative unsigned 16-bit distances in mm, in firmware order</td>
+</tr>
+</tbody>
+</table>
+<p>The wheel counters wrap modulo 65536. Consumers computing increments should
+check the encoder and power error flags in <code>status</code>. The standard <code>encoders</code>
+stream described above carries increments.</p>
 <h2 id="gps_position"><code>gps_position</code></h2>
 <p>[longitude_ms, latitude_ms] - GPS coordinates in WGS84 system.</p>
 <h2 id="pose2d"><code>pose2d</code></h2>
