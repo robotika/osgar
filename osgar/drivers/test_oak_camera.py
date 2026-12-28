@@ -72,31 +72,42 @@ class OakCameraV3IMUTest(unittest.TestCase):
                                        else dai.IMUSensor.ROTATION_VECTOR)
                     imu.enableIMUSensor.assert_called_once_with(sensors, 100)
 
-                    data = MagicMock()
-                    for name in ['acceleroMeter', 'gyroscope', 'rotationVector']:
-                        getattr(data, name).getTimestampDevice.return_value = timedelta(seconds=1)
-                    data.acceleroMeter.x, data.acceleroMeter.y, data.acceleroMeter.z = 1, 2, 3
-                    data.gyroscope.x, data.gyroscope.y, data.gyroscope.z = 4, 5, 6
-                    data.rotationVector.rotationVectorAccuracy = 0.1
-                    data.rotationVector.i, data.rotationVector.j = 0, 0
-                    data.rotationVector.k, data.rotationVector.real = 0, 1
-                    if not raw:
-                        del data.acceleroMeter
-                        del data.gyroscope
-                    if not orientation:
-                        del data.rotationVector
+                    bus.to_recording_time.side_effect = lambda t: t - timedelta(seconds=100)
                     packet = MagicMock()
-                    packet.packets = [data]
+                    packet.packets = []
+                    for offset in [0, 10001]:
+                        data = MagicMock()
+                        for index, name in enumerate(['acceleroMeter', 'gyroscope', 'rotationVector']):
+                            report = getattr(data, name)
+                            report.getTimestampDevice.return_value = timedelta(seconds=1, microseconds=offset)
+                            report.getTimestamp.return_value = timedelta(seconds=100, microseconds=offset + index - 1)
+                        data.acceleroMeter.x, data.acceleroMeter.y, data.acceleroMeter.z = 1, 2, 3
+                        data.gyroscope.x, data.gyroscope.y, data.gyroscope.z = 4, 5, 6
+                        data.rotationVector.rotationVectorAccuracy = 0.1
+                        data.rotationVector.i, data.rotationVector.j = 0, 0
+                        data.rotationVector.k, data.rotationVector.real = 0, 1
+                        packet.packets.append(data)
                     cam.publish_imu(packet)
-                    expected = []
+
+                    expected = {}
                     if raw:
-                        expected.extend([
-                            call('acc_raw_list', [[1.0, 1, 2, 3]]),
-                            call('gyro_raw_list', [[1.0, 4, 5, 6]]),
-                        ])
+                        expected['acc_raw'] = ([1, 2, 3], [-1, 10000])
+                        expected['gyro_raw'] = ([4, 5, 6], [0, 10001])
                     if orientation:
-                        expected.append(call('orientation_list', [[1.0, 0.1, 0, 0, 0, 1]]))
-                    self.assertEqual(bus.publish.call_args_list, expected)
+                        expected['orientation'] = ([0.1, 0, 0, 0, 1], [1, 10002])
+                    bundles = {}
+                    calls = []
+                    for stream, (values, times) in expected.items():
+                        name = stream + '_batch'
+                        samples, stamps = stream + '_list', stream + '_capture_time_us'
+                        bundles[name] = [samples, stamps]
+                        calls.append(call(name, {
+                            samples: [[1.0, *values], [1.010001, *values]],
+                            stamps: times,
+                        }, input_derived=False))
+                    self.assertEqual(bus.register.call_args.kwargs['bundles'], bundles)
+                    self.assertEqual(bus.publish_bundle.call_args_list, calls)
+                    bus.publish.assert_not_called()
 
     def test_defaults(self):
         cam = OakCameraV3({}, MagicMock())
