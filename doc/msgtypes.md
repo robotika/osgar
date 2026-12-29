@@ -43,8 +43,12 @@ DepthAI timestamp separately, including reports delivered in the same batch.
 
 Compare `time_s` directly with `self.time.total_seconds()` or with a frame's
 `capture_time_us / 1_000_000`. The batch publication time includes buffering
-delay. Disable device clock offset estimation for new recordings. Older logs
-retain their original device timestamps during replay.
+delay. Disable device clock offset estimation for new recordings.
+
+**Recordings before 2026-12-29** ([PR #1105](https://github.com/robotika/osgar/pull/1105))
+used the OAK device clock for `time_s` in all three streams. Replay preserves
+those timestamps, so aligning older samples with the recording timeline
+still requires a clock offset.
 
 ## `gps_position`
 
