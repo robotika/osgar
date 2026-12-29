@@ -185,6 +185,36 @@ timestamp. For ordinary `video`, it is the input time when the parser produced
 the packet, with the current input time as fallback if the decoder loses
 the timestamp. The separate `targets` output remains available.
 
+## Read bundles in offline tools
+
+Use `LogReaderEx` for offline analysis. Pass ordinary stream names and
+bundle names together to receive decoded values in publication order.
+Use `lookup_stream_bundles()` to discover the recorded bundles and their
+ordered, fully qualified member names.
+
+```python
+from osgar.logger import LogReaderEx, lookup_stream_bundles
+
+print(lookup_stream_bundles(filename))
+names = ['fusion.pose2d', 'apriltag.result[apriltags,capture_time_us]']
+with LogReaderEx(filename, names=names) as log:
+    for dt, name, data in log:
+        if name == 'apriltag.result':
+            delay_ms = dt.total_seconds() * 1000 - data['capture_time_us'] / 1000
+            print(data['apriltags'], delay_ms)
+```
+
+A bare bundle name requests all its fields. A selector returns a dictionary
+with just those fields under the same base stream name. Request each bundle
+only once. An explicitly requested member is also delivered separately,
+before the bundle, and includes any standalone publications. The reader
+checks the entire batch but skips decoding unrequested fields. Selecting
+a suppressed field raises `ValueError`.
+
+Omitting `names` retains the original record-by-record behavior, including
+`None` markers and individual members. Use `LogReader` for low-level access
+to stream IDs and serialized bytes.
+
 ## Inspect, replay and filter logs
 
 ```sh
@@ -283,7 +313,8 @@ Check member IDs and times before delivering a batch. Never deliver a partial
 batch. Tools that remove streams must also account for their markers and
 manifests. Copying all metadata while deleting member records breaks framing.
 
-Replay also reads experimental logs with no dedicated bundle ID. They use
+**Deprecated format.** Replay and `LogReaderEx` can still read experimental
+logs with no dedicated bundle ID. They use
 a Stream 0 marker such as `{'bundle': 'camera.rgbd', 'null': []}` with
 per-publication suppression. No conversion is needed for these recordings.
 Older readers can still extract ordinary member streams from v0 logs.
