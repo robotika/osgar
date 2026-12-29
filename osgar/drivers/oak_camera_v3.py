@@ -180,17 +180,20 @@ class OakCamera:
         imu.enableIMUSensor(sensors, 100)
 
     def publish_imu(self, packet):
+        def sample_time(report):
+            return self.bus.to_recording_time(report.getTimestamp()).total_seconds()
+
         if self.imu_raw_data:
-            acc_raw_list = [[data.acceleroMeter.getTimestampDevice().total_seconds(),
+            acc_raw_list = [[sample_time(data.acceleroMeter),
                              data.acceleroMeter.x, data.acceleroMeter.y, data.acceleroMeter.z]
                             for data in packet.packets]
             self.bus.publish("acc_raw_list", acc_raw_list)
-            gyro_raw_list = [[data.gyroscope.getTimestampDevice().total_seconds(),
+            gyro_raw_list = [[sample_time(data.gyroscope),
                               data.gyroscope.x, data.gyroscope.y, data.gyroscope.z]
                              for data in packet.packets]
             self.bus.publish("gyro_raw_list", gyro_raw_list)
         if self.imu_orientation:
-            quaternions = [[data.rotationVector.getTimestampDevice().total_seconds(),
+            quaternions = [[sample_time(data.rotationVector),
                             data.rotationVector.rotationVectorAccuracy,
                             data.rotationVector.i, data.rotationVector.j,
                             data.rotationVector.k, data.rotationVector.real]
