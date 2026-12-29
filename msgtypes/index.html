@@ -123,6 +123,10 @@
               <ul class="nav flex-column">
               </ul>
             </li>
+            <li class="nav-item" data-bs-level="2"><a href="#oak-v3-imu-samples" class="nav-link">OAK v3 IMU samples</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
             <li class="nav-item" data-bs-level="2"><a href="#gps_position" class="nav-link">gps_position</a>
               <ul class="nav flex-column">
               </ul>
@@ -188,6 +192,39 @@ Each member is also available as an individual stream.</p>
 <p>The wheel counters wrap modulo 65536. Consumers computing increments should
 check the encoder and power error flags in <code>status</code>. The standard <code>encoders</code>
 stream described above carries increments.</p>
+<h2 id="oak-v3-imu-samples">OAK v3 IMU samples</h2>
+<p>Each row starts with the sample's acquisition time in <strong>seconds since the
+start of the recording</strong>. The driver converts each report's host-synchronized
+DepthAI timestamp separately, including reports delivered in the same batch.</p>
+<table>
+<thead>
+<tr>
+<th>Stream</th>
+<th>Row</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>orientation_list</code></td>
+<td><code>[time_s, accuracy, x, y, z, w]</code></td>
+</tr>
+<tr>
+<td><code>acc_raw_list</code></td>
+<td><code>[time_s, x, y, z]</code></td>
+</tr>
+<tr>
+<td><code>gyro_raw_list</code></td>
+<td><code>[time_s, x, y, z]</code></td>
+</tr>
+</tbody>
+</table>
+<p>Compare <code>time_s</code> directly with <code>self.time.total_seconds()</code> or with a frame's
+<code>capture_time_us / 1_000_000</code>. The batch publication time includes buffering
+delay. Disable device clock offset estimation for new recordings.</p>
+<p><strong>Recordings before 2026-12-29</strong> (<a href="https://github.com/robotika/osgar/pull/1105">PR #1105</a>)
+used the OAK device clock for <code>time_s</code> in all three streams. Replay preserves
+those timestamps, so aligning older samples with the recording timeline
+still requires a clock offset.</p>
 <h2 id="gps_position"><code>gps_position</code></h2>
 <p>[longitude_ms, latitude_ms] - GPS coordinates in WGS84 system.</p>
 <h2 id="pose2d"><code>pose2d</code></h2>
