@@ -127,6 +127,10 @@
               <ul class="nav flex-column">
               </ul>
             </li>
+            <li class="nav-item" data-bs-level="2"><a href="#read-bundles-in-offline-tools" class="nav-link">Read bundles in offline tools</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
             <li class="nav-item" data-bs-level="2"><a href="#inspect-replay-and-filter-logs" class="nav-link">Inspect, replay and filter logs</a>
               <ul class="nav flex-column">
               </ul>
@@ -357,6 +361,30 @@ original packet before publishing <code>tag.result</code>.</p>
 timestamp. For ordinary <code>video</code>, it is the input time when the parser produced
 the packet, with the current input time as fallback if the decoder loses
 the timestamp. The separate <code>targets</code> output remains available.</p>
+<h2 id="read-bundles-in-offline-tools">Read bundles in offline tools</h2>
+<p>Use <code>LogReaderEx</code> for offline analysis. Pass ordinary stream names and
+bundle names together to receive decoded values in publication order.
+Use <code>lookup_stream_bundles()</code> to discover the recorded bundles and their
+ordered, fully qualified member names.</p>
+<pre><code class="language-python">from osgar.logger import LogReaderEx, lookup_stream_bundles
+
+print(lookup_stream_bundles(filename))
+names = ['fusion.pose2d', 'apriltag.result[apriltags,capture_time_us]']
+with LogReaderEx(filename, names=names) as log:
+    for dt, name, data in log:
+        if name == 'apriltag.result':
+            delay_ms = dt.total_seconds() * 1000 - data['capture_time_us'] / 1000
+            print(data['apriltags'], delay_ms)
+</code></pre>
+<p>A bare bundle name requests all its fields. A selector returns a dictionary
+with just those fields under the same base stream name. Request each bundle
+only once. An explicitly requested member is also delivered separately,
+before the bundle, and includes any standalone publications. The reader
+checks the entire batch but skips decoding unrequested fields. Selecting
+a suppressed field raises <code>ValueError</code>.</p>
+<p>Omitting <code>names</code> retains the original record-by-record behavior, including
+<code>None</code> markers and individual members. Use <code>LogReader</code> for low-level access
+to stream IDs and serialized bytes.</p>
 <h2 id="inspect-replay-and-filter-logs">Inspect, replay and filter logs</h2>
 <pre><code class="language-sh">uv run python -m osgar.logger /tmp/apriltag-bundle.log --stream tag.result tag.image_time_us
 uv run python -m osgar.tools.strip /tmp/apriltag-bundle.log --keep tag.result --out /tmp/results.log
@@ -452,7 +480,8 @@ per second. An RGB-D subscriber receives only the 10 marked publications.</p>
 <p>Check member IDs and times before delivering a batch. Never deliver a partial
 batch. Tools that remove streams must also account for their markers and
 manifests. Copying all metadata while deleting member records breaks framing.</p>
-<p>Replay also reads experimental logs with no dedicated bundle ID. They use
+<p><strong>Deprecated format.</strong> Replay and <code>LogReaderEx</code> can still read experimental
+logs with no dedicated bundle ID. They use
 a Stream 0 marker such as <code>{'bundle': 'camera.rgbd', 'null': []}</code> with
 per-publication suppression. No conversion is needed for these recordings.
 Older readers can still extract ordinary member streams from v0 logs.
