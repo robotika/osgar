@@ -8,7 +8,7 @@ from unittest.mock import patch
 from osgar.bus import Bus, LogBusHandler
 from osgar.bundle_replay import BundleReplay, read_header
 from osgar.lib.serialize import deserialize
-from osgar.logger import LogReader, LogWriter, lookup_stream_names
+from osgar.logger import LogReader, LogReaderEx, LogWriter, lookup_stream_bundles, lookup_stream_names
 from osgar.replay import replay
 
 
@@ -85,6 +85,8 @@ class BundleTest(unittest.TestCase):
                 fixture = header + manifests[suppressed] + marker_v0 + payload
                 for recording in (legacy + marker + payload, fixture):
                     Path(self.logfile).write_bytes(recording)
+                    with LogReaderEx(self.logfile, names=['p.ab[a]']) as reader:
+                        self.assertEqual(list(reader), [(dt, 'p.ab', {'a': 7})])
                     with LogReader(self.logfile) as reader:
                         definitions = read_header(reader)
                     plan = BundleReplay(lookup_stream_names(self.logfile), definitions, 'p', [], strict=True)
@@ -136,6 +138,13 @@ class BundleTest(unittest.TestCase):
             self.assertEqual([stereo.listen() for _ in expected], expected)
         with LogReader(self.logfile, only_stream_id=2) as reader:
             self.assertEqual([deserialize(raw) for _, _, raw in reader], [b'B', b'B'])
+        self.assertEqual(lookup_stream_bundles(self.logfile), {'oak.triplet': ['oak.a', 'oak.b', 'oak.c']})
+        with LogReaderEx(self.logfile, names=['oak.triplet', 'oak.a']) as reader:
+            pair = [(self.time, 'oak.a', b'A'), (self.time, 'oak.triplet', self.values)]
+            self.assertEqual(list(reader), pair + [(self.time, 'oak.a', b'alone')] + pair)
+        with LogReaderEx(self.logfile) as reader:
+            self.assertEqual(next(reader), (self.time, 'oak.triplet', None))
+            self.assertEqual(next(reader), (self.time, 'oak.a', b'A'))
         for force in (False, True):
             receiver = self.replay('stereo', force=force)
             self.assertEqual([receiver.listen() for _ in expected], expected)
@@ -161,6 +170,13 @@ class BundleTest(unittest.TestCase):
             oak = Bus(writer).handle('oak')
             oak.register('depth:gz', 'seq', 'time', bundles={'frame': ['depth', 'seq', 'time']})
             dt = oak.publish_bundle('frame', {'depth': b'image', 'seq': 3, 'time': 100})
+        with LogReaderEx(self.logfile, names=['oak.frame[time, seq]', 'oak.seq']) as reader:
+            with patch('osgar.bundle_replay.deserialize', wraps=deserialize) as decode:
+                self.assertEqual(list(reader), [(dt, 'oak.seq', 3), (dt, 'oak.frame', {'time': 100, 'seq': 3})])
+                self.assertEqual(decode.call_count, 2)
+        for selection in [['oak.frame[missing]'], ['oak.seq[time]'], ['oak.frame[time]', 'oak.frame[seq]']]:
+            with self.subTest(selection=selection), self.assertRaises(ValueError):
+                LogReaderEx(self.logfile, names=selection)
         names = lookup_stream_names(self.logfile)
         with LogReader(self.logfile) as reader:
             manifests = read_header(reader)
@@ -180,6 +196,9 @@ class BundleTest(unittest.TestCase):
             oak.config_out = ['c:null']
             BundleProducer({}, oak)
             oak.publish_bundle('triplet', self.values)
+        with LogReaderEx(self.logfile, names=['oak.triplet']) as reader:
+            with self.assertRaisesRegex(ValueError, 'selected :null'):
+                next(reader)
         producer = self.replay('oak')
         producer.publish_bundle('triplet', dict(self.values, c=b'different'))
         receiver = self.replay('stereo')
@@ -189,6 +208,8 @@ class BundleTest(unittest.TestCase):
 
         with open(self.logfile, 'r+b') as handle:
             handle.truncate(os.path.getsize(self.logfile) - 1)
+        with LogReaderEx(self.logfile, names=['oak.triplet[a]']) as reader:
+            self.assertEqual(list(reader), [])
         receiver = self.replay('stereo', force=True)
         with self.assertRaises(SystemExit):
             receiver.listen()

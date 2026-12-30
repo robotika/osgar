@@ -40,6 +40,8 @@ import mmap
 import pathlib
 
 import json
+from osgar.bundle import endpoint
+from osgar.bundle_replay import BundleDecoder, read_header
 from osgar.lib.serialize import deserialize
 
 g_logger = logging.getLogger(__name__)
@@ -374,6 +376,12 @@ def lookup_stream_names(filename):
     return names
 
 
+def lookup_stream_bundles(filename):
+    """Return bundle names mapped to ordered lists of fully qualified member names."""
+    with LogReader(filename) as reader:
+        return {name: list(manifest.fields) for name, manifest in read_header(reader).items()}
+
+
 def lookup_stream_id(filename, stream_name):
     if stream_name is None:
         return None
@@ -386,34 +394,40 @@ def lookup_stream_id(filename, stream_name):
 
 
 class LogReaderEx(LogReader):
-    """
-    Extended log reader which provides deserialized data and stream names.
+    """Yield (timestamp, stream name, decoded value) for offline analysis.
 
-    This reader is more user-friendly than the basic LogReader. It automatically
-    looks up stream names and deserializes the data using the default OSGAR
-    deserializer.
+    Explicit bundle names yield dictionaries. A selector such as
+    "oak.color_frame[color_sequence]" restricts the fields but keeps the
+    base stream name. Omitting names preserves the individual log records,
+    including None for v0 publication markers.
     """
+
     def __init__(self, filename, names=None):
-        """
-        Initialize the extended log reader.
-
-        :param filename: path to the log file
-        :param names: optional list of stream names to extract. If None, all
-                      streams are extracted.
-        """
         self.stream_names = lookup_stream_names(filename)
+        self.decoder = None
         only_stream_id = None
         if names is not None:
-            only_stream_id = [self.stream_names.index(name) + 1 for name in names]
+            with LogReader(filename) as reader:
+                manifests = read_header(reader)
+            decoder = BundleDecoder(self.stream_names, manifests)
+            for request in dict.fromkeys(names):
+                source, selected = endpoint(request)
+                if source in decoder.projected:
+                    raise ValueError(f'Multiple selections for bundle: {source}')
+                decoder.select(source, source, selected)
+            if decoder.projected:
+                # Decode complete batches before filtering out unrequested members.
+                self.decoder = decoder
+            else:
+                only_stream_id = decoder.direct.keys()
         super().__init__(filename, only_stream_id=only_stream_id)
 
     def _read_gen(self, only_stream_id=None):
-        """
-        Generator yielding (timestamp, stream_name, data).
-
-        The data is already deserialized.
-        """
-        for dt, stream_id, data in super()._read_gen(only_stream_id):
+        records = super()._read_gen(only_stream_id)
+        if self.decoder is not None:
+            yield from self.decoder.events(records)
+            return
+        for dt, stream_id, data in records:
             if stream_id != 0:
                 yield dt, self.stream_names[stream_id - 1], deserialize(data)
 
