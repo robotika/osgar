@@ -45,6 +45,37 @@ The entry point for recording data in OSGAR is `osgar.record`. When you run `pyt
 6.  **Connecting Modules**: After all modules are created, the `Bus.connect` method is called for each link in the configuration to establish communication paths.
 7.  **Starting Threads**: Finally, `module.start()` is called for each module, which, for `Node`-based modules, starts a new Python thread.
 
+### Repeated runs with a STOP button
+
+Run `./osgar/tools/run_loop.sh WAIT_CONFIG APP_CONFIG [ARGS...]` from the
+repository root to alternate between waiting for a start signal and running
+an application. Each phase starts a separate `osgar.record` process and log.
+
+The first argument selects the waiting configuration. The script forwards
+all remaining arguments to the application recording, including additional
+configuration files, `--params` and `--duration`. If the wait command exits
+with a nonzero status, the script exits with that status. When the application
+exits, the loop returns to waiting.
+
+For Matty, `matty-wait-for-start.json` uses `Terminator` with
+`change_required` enabled. If STOP is already released when waiting begins,
+press and release it to start the application.
+
+The following example starts a driving application on release. Both
+configurations use `/dev/esp32`. Before running it, verify that this device
+name points to Matty's ESP32 controller.
+
+```bash
+./osgar/tools/run_loop.sh \
+    config/matty-wait-for-start.json \
+    config/matty-go.json \
+    --params app.max_speed=0.1 app.dist=0.5 \
+    --duration 30
+```
+
+The 30-second limit applies to each application run. The wait phase has
+no time limit.
+
 ## 2. Module Parameters in Config JSON
 
 The configuration file defines the structure of the OSGAR application. Each module entry typically contains:
