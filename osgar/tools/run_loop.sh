@@ -1,22 +1,21 @@
 #!/bin/bash
 
-if [ "$#" -ne 2 ]; then
-  echo "Error: <wait> <dtc>"
+if [ "$#" -lt 2 ]; then
+  echo "Usage: $0 <wait-config> <app-config> [additional configs and recording options...]" >&2
   exit 1
 fi
 
-# If script reaches here, exactly one parameter was provided
-echo "Parameter is: $1, $2"
+wait_config="$1"
+shift
 
 while true; do
   echo
   echo "Waiting for release of STOP button"
   sleep 1
-  python -m osgar.record $1
+  python -m osgar.record "$wait_config" || exit $?
 
   echo
-  echo "Waiting for RORO25-back termination"
+  echo "Waiting for application run termination"
   sleep 1
-  python -m osgar.record $2
-
+  python -m osgar.record "$@"
 done
